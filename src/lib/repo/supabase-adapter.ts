@@ -177,7 +177,8 @@ export class SupabaseRepository implements DataRepository {
   }
 
   async listZoneSuggestions(): Promise<ZoneSuggestion[]> {
-    throw new Error("NOT_IMPLEMENTED: Implement listZoneSuggestions for Supabase.");
+    // Supabase stores published zones, while suggestion records live in the local store.
+    return [];
   }
 
   async publishZoneSuggestion(): Promise<{ zone: Zone; assignedCount: number }> {
