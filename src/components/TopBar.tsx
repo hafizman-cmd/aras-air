@@ -1,31 +1,42 @@
 "use client";
 
 import { useLanguage } from "@/components/LanguageProvider";
-import { ChevronDown, MapPin, Plus, Waves } from "lucide-react";
+import { ChevronDown, CircleHelp, MapPin, Plus, Waves } from "lucide-react";
+import type { RefObject } from "react";
 import type { FloodMode, Zone } from "@/lib/types";
 import { LanguageSwitch } from "./LanguageSwitch";
 
 interface TopBarProps {
   zone: Zone;
+  zoneSubtitle?: string;
+  isCountryOverview: boolean;
   isOnline: boolean;
+  guideOpen: boolean;
+  guideButtonRef: RefObject<HTMLButtonElement | null>;
+  onToggleGuide: () => void;
   onOpenZones: () => void;
   onSwitchMode: (mode: FloodMode) => void;
   onOpenComposer: () => void;
 }
 
-export function TopBar({ zone, isOnline, onOpenZones, onSwitchMode, onOpenComposer }: TopBarProps) {
+export function TopBar({
+  zone, zoneSubtitle, isCountryOverview, isOnline, guideOpen, guideButtonRef,
+  onToggleGuide, onOpenZones, onSwitchMode, onOpenComposer,
+}: TopBarProps) {
   const { t } = useLanguage();
+  const zoneName = zone.slug ? zone.name : t(isCountryOverview ? "Malaysia overview" : "Nearby reports");
+  const zoneLabel = zone.slug ? t("Change zone. Current zone: {0}", zoneName) : t("Choose zone");
   return (
     <header className="app-header">
       <div className="app-brand">
         <span className="app-mark"><Waves aria-hidden="true" /></span>
         <span>Aras Air</span>
       </div>
-      <button type="button" className="zone-switch" onClick={onOpenZones} aria-label={t("Change zone. Current zone: {0}", zone.name)}>
+      <button type="button" className="zone-switch" onClick={onOpenZones} aria-label={zoneSubtitle ? `${zoneLabel}. ${zoneSubtitle}` : zoneLabel}>
         <MapPin size={17} aria-hidden="true" />
         <span className="zone-switch-text">
-          <strong>{zone.name}</strong>
-          <span>{zone.state}</span>
+          <strong>{zoneName}</strong>
+          <span>{zoneSubtitle ?? (zone.slug ? zone.state : t("Choose zone"))}</span>
         </span>
         <ChevronDown size={16} aria-hidden="true" />
       </button>
@@ -44,6 +55,18 @@ export function TopBar({ zone, isOnline, onOpenZones, onSwitchMode, onOpenCompos
             <span className="connection-label">{isOnline ? t("Online") : t("Offline")}</span>
           </div>
           <LanguageSwitch />
+          <button
+            type="button"
+            className="action action-quiet icon-action guide-trigger"
+            ref={guideButtonRef}
+            aria-label={t("Quick guide")}
+            title={t("Quick guide")}
+            aria-expanded={guideOpen}
+            aria-controls={guideOpen ? "dispatch-guide" : undefined}
+            onClick={onToggleGuide}
+          >
+            <CircleHelp size={20} aria-hidden="true" />
+          </button>
         </div>
       </div>
       <button type="button" className="action action-primary report-action" onClick={onOpenComposer}>

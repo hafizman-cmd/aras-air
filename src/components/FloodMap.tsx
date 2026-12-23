@@ -10,6 +10,8 @@ import { OFFLINE_TILES_ENABLED, TILE_ATTRIBUTION, TILE_URL_TEMPLATE } from "@/li
 import { getEffectiveStatus } from "@/lib/time";
 import type { HazardPin, Zone } from "@/lib/types";
 
+type MapView = { lat: number; lng: number; zoom: number };
+
 interface FloodMapProps {
   zone: Zone;
   pins: readonly HazardPin[];
@@ -19,7 +21,11 @@ interface FloodMapProps {
   nowMs: number;
   onSelectPin?: (pinId: string) => void;
   onPickLocation: (coords: { lat: number; lng: number }) => void;
-  onMapCenterChange?: (coords: { lat: number; lng: number; zoom: number }) => void;
+  onMapCenterChange?: (coords: MapView) => void;
+  onLocate?: (view: MapView) => void;
+  locatedView?: MapView;
+  overviewZones?: readonly Zone[];
+  onOpenZone?: (slug: string) => void;
   priorityPinId?: string;
   coveragePreviewKm?: number;
   reportZone?: Zone;
@@ -71,6 +77,10 @@ export default function FloodMap({
   onSelectPin,
   onPickLocation,
   onMapCenterChange,
+  onLocate,
+  locatedView,
+  overviewZones,
+  onOpenZone,
   priorityPinId,
   coveragePreviewKm,
   reportZone,
@@ -87,6 +97,7 @@ export default function FloodMap({
   const onPickLocationRef = useRef(onPickLocation);
   const onSelectPinRef = useRef(onSelectPin);
   const onMapCenterChangeRef = useRef(onMapCenterChange);
+  const onLocateRef = useRef(onLocate);
   const [tileStatus, setTileStatus] = useState<"loading" | "ready" | "unavailable">("loading");
   const [locateMessage, setLocateMessage] = useState<Message | null>(null);
 
@@ -94,6 +105,7 @@ export default function FloodMap({
   onPickLocationRef.current = onPickLocation;
   onSelectPinRef.current = onSelectPin;
   onMapCenterChangeRef.current = onMapCenterChange;
+  onLocateRef.current = onLocate;
 
   // Initialize Leaflet map once.
   useEffect(() => {
@@ -105,7 +117,7 @@ export default function FloodMap({
       zoomControl: false,
       attributionControl: true,
       maxZoom: 19,
-      minZoom: 5,
+      minZoom: 4,
     });
     map.attributionControl.setPrefix(false);
 
@@ -198,9 +210,34 @@ export default function FloodMap({
     if (!map) return;
     if (currentZoneSlugRef.current !== zone.slug) {
       currentZoneSlugRef.current = zone.slug;
-      map.setView([zone.centerLat, zone.centerLng], zone.defaultZoom, { animate: false });
+      map.setView(
+        locatedView ? [locatedView.lat, locatedView.lng] : [zone.centerLat, zone.centerLng],
+        locatedView?.zoom ?? zone.defaultZoom,
+        { animate: false }
+      );
     }
-  }, [zone.slug, zone.centerLat, zone.centerLng, zone.defaultZoom]);
+  }, [zone.slug, zone.centerLat, zone.centerLng, zone.defaultZoom, locatedView]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !overviewZones?.length || !onOpenZone) return;
+    const layer = L.layerGroup().addTo(map);
+    for (const candidate of overviewZones) {
+      const label = translate(language, "Open zone: {0}", candidate.name);
+      const caption = document.createElement("span");
+      caption.className = "map-zone-caption";
+      caption.textContent = candidate.name;
+      const marker = L.marker([candidate.centerLat, candidate.centerLng], {
+        icon: L.divIcon({ html: caption, className: "map-zone-icon", iconSize: [16, 16] }),
+        title: label,
+        keyboard: true,
+        zIndexOffset: -200,
+      }).addTo(layer);
+      marker.getElement()?.setAttribute("aria-label", label);
+      marker.on("click", () => onOpenZone(candidate.slug));
+    }
+    return () => { layer.remove(); };
+  }, [overviewZones, onOpenZone, language]);
 
   // Place readable severity labels at each reported location.
   useEffect(() => {
@@ -309,20 +346,25 @@ export default function FloodMap({
       window.setTimeout(() => setLocateMessage(null), 2200);
       return;
     }
+    const map = mapRef.current;
+    if (!map) return;
     navigator.geolocation.getCurrentPosition(
       (pos) => {
+        if (mapRef.current !== map) return;
         const lat = Number(pos.coords.latitude.toFixed(6));
         const lng = Number(pos.coords.longitude.toFixed(6));
-        mapRef.current?.setView([lat, lng], Math.max(mapRef.current.getZoom(), 15), {
-          animate: false,
-        });
+        const zoom = Math.max(map.getZoom(), 15);
+        map.setView([lat, lng], zoom, { animate: false });
         if (pickModeRef.current) {
           onPickLocationRef.current({ lat, lng });
+        } else {
+          onLocateRef.current?.({ lat, lng, zoom });
         }
         setLocateMessage("Showing your location");
         window.setTimeout(() => setLocateMessage(null), 2000);
       },
       () => {
+        if (mapRef.current !== map) return;
         setLocateMessage("Could not get your location");
         window.setTimeout(() => setLocateMessage(null), 2200);
       },

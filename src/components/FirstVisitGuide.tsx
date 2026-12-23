@@ -1,0 +1,51 @@
+import { X } from "lucide-react";
+import { useEffect, useRef } from "react";
+import { useLanguage } from "./LanguageProvider";
+import { SAFETY_DISCLAIMER_SHORT } from "@/lib/constants";
+
+export function FirstVisitGuide({
+  focusOnOpen,
+  onDismiss,
+  onChooseZone,
+}: {
+  focusOnOpen: boolean;
+  onDismiss: () => void;
+  onChooseZone: () => void;
+}) {
+  const { t } = useLanguage();
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (focusOnOpen) titleRef.current?.focus({ preventScroll: true });
+  }, [focusOnOpen]);
+
+  return (
+    <aside
+      id="dispatch-guide"
+      className="dispatch-guide aras-scroll"
+      aria-labelledby="dispatch-guide-title"
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.stopPropagation();
+          onDismiss();
+        }
+      }}
+    >
+      <div className="guide-heading">
+        <h2 id="dispatch-guide-title" ref={titleRef} tabIndex={-1}>{t("Quick guide")}</h2>
+        <button type="button" className="action action-quiet icon-action" aria-label={t("Dismiss guide")} onClick={onDismiss}>
+          <X size={18} aria-hidden="true" />
+        </button>
+      </div>
+      <ul>
+        <li>{t("Tap an active pin for details. Check the overview for reported flood status.")}</li>
+        <li>{t("Tap + Report and set the pin on the map. Outside a zone, you can post to Nearby reports.")}</li>
+        <li>{t("Admins review recurring clusters of reports and publish zones.")}</li>
+      </ul>
+      <p>{t(SAFETY_DISCLAIMER_SHORT)}</p>
+      <div className="guide-actions">
+        <button type="button" className="action action-primary" onClick={onDismiss}>{t("Got it")}</button>
+        <button type="button" className="action" onClick={onChooseZone}>{t("Choose zone")}</button>
+      </div>
+    </aside>
+  );
+}

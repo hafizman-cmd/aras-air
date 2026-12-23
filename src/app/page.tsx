@@ -1,31 +1,39 @@
 import { ArasAirApp } from "@/components/ArasAirApp";
 import { getRepository } from "@/lib/repo";
-import { buildSeedData } from "@/lib/seed";
+import type { Zone } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
-export default async function HomePage() {
+const malaysiaOverview: Zone = {
+  id: "",
+  slug: "",
+  name: "Malaysia overview",
+  state: "Malaysia",
+  mode: "flash",
+  centerLat: 4.2,
+  centerLng: 109.5,
+  defaultZoom: 4,
+  corridorRadiusKm: 0,
+  description: "",
+  isSeeded: false,
+  createdAt: "",
+  updatedAt: "",
+};
+
+export default async function HomePage({ searchParams }: {
+  searchParams: Promise<{ zone?: string | string[] }>;
+}) {
   const repo = getRepository();
-  const zones = await repo.listZones();
-  const defaultZone =
-    zones.find((z) => z.slug === "shah-alam-sri-muda") || zones[0];
-  if (!defaultZone) {
-    const [defaultMap] = buildSeedData().zones;
-    return (
-      <ArasAirApp
-        initialZone={{ ...defaultMap, slug: "", name: "Nearby reports", state: "Malaysia" }}
-        initialZones={[]}
-        initialPins={[]}
-      />
-    );
-  }
-  const payload = await repo.getZonePayload(defaultZone.slug);
+  const [zones, { zone }] = await Promise.all([repo.listZones(), searchParams]);
+  const requestedZone = zones.find((candidate) => candidate.slug === zone);
+  const payload = requestedZone ? await repo.getZonePayload(requestedZone.slug) : null;
 
   return (
     <ArasAirApp
-      initialZone={payload?.zone || defaultZone}
+      isHome
+      initialZone={payload?.zone ?? malaysiaOverview}
       initialZones={zones}
-      initialPins={payload?.pins || []}
+      initialPins={payload?.pins ?? []}
     />
   );
 }

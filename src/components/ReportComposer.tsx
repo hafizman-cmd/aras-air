@@ -42,12 +42,12 @@ export function ReportComposer({
   onSubmit,
 }: ReportComposerProps) {
   const { language, t } = useLanguage();
-  const hasZones = zones.length > 0;
-  const insideZone = hasZones && confirmedCoords !== null && isPointInZone(confirmedCoords, zone);
+  const insideZone = !!zone.slug && confirmedCoords !== null && isPointInZone(confirmedCoords, zone);
   const matchingZones = confirmedCoords && !insideZone
     ? zones.filter((candidate) => candidate.slug !== zone.slug && isPointInZone(confirmedCoords, candidate))
     : [];
   const outsideAllZones = !!confirmedCoords && !insideZone && matchingZones.length === 0;
+  const showZoneWarning = !!confirmedCoords && !insideZone && (!!zone.slug || matchingZones.length > 0);
   const [outsideMode, setOutsideMode] = useState<FloodMode | null>(null);
   const mode = outsideAllZones ? outsideMode ?? zone.mode : zone.mode;
   const ttlOptions = MODE_TTL_OPTIONS[mode];
@@ -194,8 +194,10 @@ export function ReportComposer({
           <strong className="field-label">{t("Pin location")}</strong>
           <span className="report-meta" role="status">
             {!confirmedCoords ? t("Confirm where it happened on the map.")
-              : !hasZones ? t("This pin will appear in Nearby reports.")
-              : insideZone ? t("Inside {0}", zone.name) : t("Outside {0}", zone.name)}
+              : insideZone ? t("Inside {0}", zone.name)
+              : zone.slug ? t("Outside {0}", zone.name)
+              : outsideAllZones ? t("This pin will appear in Nearby reports.")
+              : t("This pin is in a published zone.")}
           </span>
         </div>
         <button type="button" className="action shrink-0" onClick={() => { setError(null); onPickOnMap(); }} disabled={isSubmitting}>
@@ -203,12 +205,12 @@ export function ReportComposer({
         </button>
       </div>
 
-      {confirmedCoords && hasZones && !insideZone && (
+      {showZoneWarning && (
         <div className="report-zone-options">
           <p id="report-zone-warning" className="report-warning" role="alert">
             <AlertTriangle size={16} aria-hidden="true" />
             {matchingZones.length > 0
-              ? t("This pin is outside the selected zone. Choose a zone below to submit.")
+              ? t(zone.slug ? "This pin is outside the selected zone. Choose a zone below to submit." : "Choose a zone below that covers this pin.")
               : t("This pin is outside all reporting zones. You can still share it in Nearby reports.")}
           </p>
           {matchingZones.map((match) => (
@@ -330,10 +332,10 @@ export function ReportComposer({
       <button
         type="submit"
         className="action action-primary"
-        aria-describedby={confirmedCoords && hasZones && !insideZone ? "report-zone-warning" : undefined}
+        aria-describedby={showZoneWarning ? "report-zone-warning" : undefined}
         disabled={!canSubmitLocation || isSubmitting || compressing || cooldownRemainingSec > 0}
       >
-        {isSubmitting ? t("Saving report…") : cooldownRemainingSec > 0 ? t("Try again in {0}s", cooldownRemainingSec) : hasZones && outsideAllZones ? t("Submit outside a zone") : t("Submit report")}
+        {isSubmitting ? t("Saving report…") : cooldownRemainingSec > 0 ? t("Try again in {0}s", cooldownRemainingSec) : zones.length > 0 && outsideAllZones ? t("Submit outside a zone") : t("Submit report")}
       </button>
     </form>
   );

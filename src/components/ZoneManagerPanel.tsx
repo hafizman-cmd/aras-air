@@ -5,6 +5,8 @@ import type { Zone } from "@/lib/types";
 
 export function ZoneManagerPanel({ currentZone, zones }: { currentZone: Zone; zones: Zone[] }) {
   const { t } = useLanguage();
+  if (!zones.length) return <p className="report-secondary">{t("No zones have been published yet.")}</p>;
+
   return (
     <div className="panel-stack">
       <span className="field-label">{t(zones.length === 1 ? "{0} available zone" : "{0} available zones", zones.length)}</span>
