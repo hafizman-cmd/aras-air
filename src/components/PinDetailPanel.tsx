@@ -7,7 +7,6 @@ import { getReportPresentation, PASSABILITY_LABELS } from "@/lib/categories";
 import { AUTO_CLEAR_VOTE_THRESHOLD } from "@/lib/constants";
 import { formatCoords } from "@/lib/geo";
 import { translateLabel } from "@/lib/language";
-import { formatBytesCompact } from "@/lib/offline/corridor-cache";
 import { formatMytStamp, formatTtlBadge, getEffectiveStatus, isPinPhotoVisible } from "@/lib/time";
 import type { HazardPin, VoteAction } from "@/lib/types";
 
@@ -15,16 +14,11 @@ interface PinDetailPanelProps {
   pin: HazardPin;
   nowMs: number;
   isOnline: boolean;
-  photoPreview: FieldPhotoSource | null;
+  photoPreview?: string;
   onPhotoSettled: (id: string) => void;
   votingAction: VoteAction | null;
   onBack: () => void;
   onVote: (pin: HazardPin, action: VoteAction) => void;
-}
-
-export interface FieldPhotoSource {
-  url: string;
-  bytes?: number | null;
 }
 
 export function PinDetailPanel({ pin, nowMs, isOnline, photoPreview, onPhotoSettled, votingAction, onBack, onVote }: PinDetailPanelProps) {
@@ -62,9 +56,9 @@ export function PinDetailPanel({ pin, nowMs, isOnline, photoPreview, onPhotoSett
         <div className="utility-card"><h3 className="text-sm font-bold">{t("Field notes")}</h3><p className="report-secondary">{pin.note}</p></div>
       )}
       {pin.isPendingSync ? (
-        pin.photoDataUrl && <FieldPhoto source={{ url: pin.photoDataUrl, bytes: pin.photoBytes }} street={pin.streetName} />
+        pin.photoDataUrl && <FieldPhoto src={pin.photoDataUrl} street={pin.streetName} />
       ) : pin.hasPhoto !== false && isPinPhotoVisible(pin, nowMs) && (
-        isOnline ? <PublishedFieldPhoto key={pin.id} id={pin.id} street={pin.streetName} hasPhoto={pin.hasPhoto}
+        isOnline ? <PublishedFieldPhoto key={`${pin.id}:${pin.hasPhoto}`} id={pin.id} street={pin.streetName} hasPhoto={pin.hasPhoto}
           preview={photoPreview} onSettled={onPhotoSettled} />
           : <p className="report-meta">{t("Reconnect to load field photos.")}</p>
       )}
@@ -87,27 +81,33 @@ export function PinDetailPanel({ pin, nowMs, isOnline, photoPreview, onPhotoSett
   );
 }
 
-function FieldPhoto({ source, street, loading, message }: {
-  source?: FieldPhotoSource | null;
+function FieldPhoto({ src, street, preview, loading, onLoad, onError }: {
+  src?: string;
   street: string;
+  preview?: string;
   loading?: boolean;
-  message?: string;
+  onLoad?: () => void;
+  onError?: () => void;
 }) {
   const { t } = useLanguage();
+  const alt = t("Field photo at {0}", street);
   return (
     <figure className="utility-card">
       <div className="relative mx-auto grid aspect-video w-full max-w-[398px] place-items-center overflow-hidden rounded bg-[var(--paper)]">
         {loading && <span className="sr-only" role="status">{t("Checking for a field photo…")}</span>}
-        {source ? (
+        {src && (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={source.url} alt={t("Field photo at {0}", street)} decoding="async" className="absolute inset-0 size-full object-contain" />
-        ) : loading ? (
-          <div aria-hidden="true" className="absolute inset-0 bg-[var(--line)] motion-safe:animate-pulse" />
-        ) : (
-          <p className="report-meta px-3 text-center" role="status">{message}</p>
+          <img src={src} alt={loading ? "" : alt} fetchPriority={loading ? "high" : undefined}
+            onLoad={onLoad} onError={onError} className="absolute inset-0 size-full object-contain" />
+        )}
+        {preview && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={preview} alt={alt} className="absolute inset-0 size-full bg-[var(--paper)] object-contain" />
+        )}
+        {!loading && !src && (
+          <p className="report-meta px-3 text-center" role="status">{t("Could not load the field photo. Reopen the report to try again.")}</p>
         )}
       </div>
-      <figcaption className="report-meta">{t("Field photo")} {source?.bytes ? `· ${formatBytesCompact(source.bytes)}` : ""}</figcaption>
     </figure>
   );
 }
@@ -116,24 +116,27 @@ function PublishedFieldPhoto({ id, street, hasPhoto, preview, onSettled }: {
   id: string;
   street: string;
   hasPhoto?: boolean;
-  preview: FieldPhotoSource | null;
+  preview?: string;
   onSettled: (id: string) => void;
 }) {
-  const { t } = useLanguage();
-  const [photo, setPhoto] = useState<FieldPhotoSource | "loading" | "error" | "missing">("loading");
+  const endpoint = `/api/pins/${encodeURIComponent(id)}/photo`;
+  const [state, setState] = useState<"loading" | "ready" | "error" | "missing">("loading");
+  const [legacyUrl, setLegacyUrl] = useState<string>();
 
   useEffect(() => {
+    // Older cached records still need to distinguish an absent photo from a failed request.
+    if (hasPhoto === true) return;
     const controller = new AbortController();
     let objectUrl: string | undefined;
-    function settle(result: FieldPhotoSource | "error" | "missing") {
+    function settle(result: "error" | "missing") {
       if (controller.signal.aborted) return;
-      setPhoto(result);
+      setState(result);
       onSettled(id);
     }
 
     async function loadPhoto() {
       try {
-        const response = await fetch(`/api/pins/${encodeURIComponent(id)}/photo`, {
+        const response = await fetch(endpoint, {
           cache: "no-store",
           signal: controller.signal,
         });
@@ -146,11 +149,7 @@ function PublishedFieldPhoto({ id, street, hasPhoto, preview, onSettled }: {
         const blob = await response.blob();
         if (controller.signal.aborted) return;
         objectUrl = URL.createObjectURL(blob);
-        // Keep the preview or skeleton visible until the published image can be painted.
-        const image = new Image();
-        image.src = objectUrl;
-        await image.decode();
-        settle({ url: objectUrl, bytes: blob.size });
+        setLegacyUrl(objectUrl);
       } catch {
         settle("error");
       }
@@ -160,15 +159,17 @@ function PublishedFieldPhoto({ id, street, hasPhoto, preview, onSettled }: {
       controller.abort();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [id, onSettled]);
+  }, [endpoint, hasPhoto, id, onSettled]);
 
-  if (photo === "missing" && hasPhoto !== true) return null;
+  if (state === "missing") return null;
   return (
     <FieldPhoto
-      source={photo === "loading" ? preview : typeof photo === "object" ? photo : null}
+      src={state === "error" ? undefined : hasPhoto ? endpoint : legacyUrl}
       street={street}
-      loading={photo === "loading"}
-      message={photo === "missing" ? t("Field photo unavailable.") : t("Could not load the field photo. Reopen the report to try again.")}
+      preview={state === "loading" ? preview : undefined}
+      loading={state === "loading"}
+      onLoad={() => { setState("ready"); onSettled(id); }}
+      onError={() => { setState("error"); onSettled(id); }}
     />
   );
 }

@@ -39,7 +39,7 @@ import { CorridorOfflineCard } from "./CorridorOfflineCard";
 import { EmergencyPanel } from "./EmergencyPanel";
 import { FirstVisitGuide } from "./FirstVisitGuide";
 import { OfflineBanner } from "./OfflineBanner";
-import { PinDetailPanel, type FieldPhotoSource } from "./PinDetailPanel";
+import { PinDetailPanel } from "./PinDetailPanel";
 import { PinList } from "./PinList";
 import { ReportComposer } from "./ReportComposer";
 import { TopBar } from "./TopBar";
@@ -80,7 +80,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
   const [activeTab, setActiveTab] = useState<SheetTab>("overview");
   const [pickingLocation, setPickingLocation] = useState(false);
   const [selectedPinId, setSelectedPinId] = useState<string | null>(null);
-  const [submittedPhoto, setSubmittedPhoto] = useState<(FieldPhotoSource & { pinId: string }) | null>(null);
+  const [submittedPhoto, setSubmittedPhoto] = useState<{ pinId: string; url: string } | null>(null);
 
   const [categoryFilter, setCategoryFilter] = useState<ReportCategory | "all">("all");
   const [statusFilter, setStatusFilter] = useState<PinStatus | "all">("all");
@@ -589,7 +589,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
         setHasReportDraft(false);
         if (activeZoneRef.current === zone.slug && (pin.zoneSlug === null || pin.zoneSlug === zone.slug)) {
           if (!pin.isPendingSync && pin.hasPhoto !== false && input.photoDataUrl && isPinPhotoVisible(pin, Date.now())) {
-            setSubmittedPhoto({ pinId: pin.id, url: input.photoDataUrl, bytes: input.photoBytes });
+            setSubmittedPhoto({ pinId: pin.id, url: input.photoDataUrl });
           }
           setPins((prev) => [pin, ...prev.filter((item) => item.idempotencyKey !== pin.idempotencyKey)]);
           setSelectedPinId(pin.id);
@@ -902,7 +902,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
               pin={selectedPin}
               nowMs={nowMs}
               isOnline={isOnline}
-              photoPreview={submittedPhoto?.pinId === onlineDetailPinId ? submittedPhoto : null}
+              photoPreview={submittedPhoto?.pinId === onlineDetailPinId ? submittedPhoto?.url : undefined}
               onPhotoSettled={discardSubmittedPhoto}
               votingAction={votingAction}
               onBack={() => setActiveTab(selectedPin.zoneSlug === null ? "nearby" : "feed")}
