@@ -24,6 +24,10 @@ Use **Zone suggestions** to review the pins behind a suggestion, or choose **Sta
 
 For Supabase, apply the [zone publishing migration](supabase/migrations/20261223000400_publish_zone.sql) after the pin API migration and before deploying the app. It enables **New zone**, **Start zone**, and `POST /api/zones`. Automatic suggestions are available with the local data provider.
 
+Apply the [zone management migration](supabase/migrations/20261223000500_manage_zones.sql) after the previous migrations and before deploying this version with Supabase. **Manage zones** lets signed-in admins edit details, change the slug explicitly, archive or republish, and see pin counts across all statuses. Archiving keeps report assignments and removes the zone from the public map directory and new-report routing.
+
+Zone deletion defaults to unassigning pins. It can move them to another zone or permanently delete them and their votes. Permanent pin deletion requires typing the zone slug. The database checks the confirmed pin count and applies all row changes in one transaction. The result lists unreferenced `pin-photos` keys. Copy any returned keys before leaving the admin page. Use the Storage API to remove these objects during the orphan sweep described under Photo retention, after checking for current references.
+
 ## Verification Commands
 
 ```bash
@@ -39,7 +43,7 @@ pnpm start
 - `/zone/shah-alam-sri-muda` - Seeded Flash mode corridor (Selangor)
 - `/zone/kelantan-pasir-mas` - Seeded Monsoon mode corridor (Kelantan)
 - `/zone/[slug]` - Shareable SSR route with Open Graph metadata
-- `/admin` - Password-protected zone review and publishing
+- `/admin` - Password-protected zone administration
 - `/api/og?slug=[slug]` - Dynamic `1200x630` dispatch board OG card image
 - `/api/zones` & `/api/zones/[slug]` - Zone directory and payload endpoints
 - `/api/pins` & `/api/pins/[id]/vote` - Idempotent reports and confirm, clear, and flag votes

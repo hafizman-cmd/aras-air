@@ -4,6 +4,7 @@ import { computeZoneSummary } from "../share";
 import { supabaseAdmin } from "../supabase/admin";
 import { uploadPinPhoto } from "../supabase/pin-photos";
 import type {
+  AdminZone,
   CreatePinInput,
   CreateZoneInput,
   HazardPin,
@@ -11,6 +12,7 @@ import type {
   VotePinInput,
   Zone,
   ZonePayload,
+  ZonePinHandling,
   ZoneSuggestion,
 } from "../types";
 import type { DataRepository } from "./types";
@@ -27,9 +29,15 @@ interface ZoneRow {
   corridor_radius_km: number;
   description: string;
   is_seeded: boolean;
+  is_published: boolean;
   created_at: string;
   updated_at: string;
 }
+
+type ZoneDetails = Omit<CreateZoneInput, "slug" | "defaultZoom"> & { slug?: string };
+type DeleteZoneResult = {
+  error: "ZONE_NOT_FOUND" | "INVALID_TARGET" | "PIN_COUNT_CHANGED" | "CONFIRM_DELETE_PINS";
+} | { affectedCount: number; photoKeys: string[] };
 
 interface PinRow {
   id: string;
@@ -143,13 +151,61 @@ async function listVisiblePins(zoneFilter?: string): Promise<HazardPin[]> {
 
 export class SupabaseRepository implements DataRepository {
   async listZones(): Promise<Zone[]> {
-    const rows = await supabaseAdmin<ZoneRow[]>("zones", { query: { order: "updated_at.desc,id.asc" } });
+    const rows = await supabaseAdmin<ZoneRow[]>("zones", {
+      query: { is_published: "eq.true", order: "updated_at.desc,id.asc" },
+    });
     return rows.map(toZone);
   }
 
   async getZoneBySlug(slug: string): Promise<Zone | null> {
-    const [row] = await supabaseAdmin<ZoneRow[]>("zones", { query: { slug: `eq.${slug}` } });
+    const [row] = await supabaseAdmin<ZoneRow[]>("zones", { query: { slug: `eq.${slug}`, is_published: "eq.true" } });
     return row ? toZone(row) : null;
+  }
+
+  async listAdminZones(): Promise<AdminZone[]> {
+    const rows = await supabaseAdmin<{ zone: ZoneRow; pinCount: number }[]>("rpc/list_admin_zones");
+    return rows.map(({ zone, pinCount }) => ({ ...toZone(zone), isPublished: zone.is_published, pinCount }));
+  }
+
+  async updateZoneDetails(id: string, details: ZoneDetails): Promise<boolean> {
+    const row = await supabaseAdmin<ZoneRow | null>("rpc/update_admin_zone", {
+      body: { p_zone_id: id, p_changes: {
+        slug: details.slug,
+        name: details.name,
+        state: details.state,
+        mode: details.mode,
+        center_lat: details.centerLat,
+        center_lng: details.centerLng,
+        corridor_radius_km: details.corridorRadiusKm,
+        description: details.description,
+      } },
+    });
+    return row !== null;
+  }
+
+  async setZonePublished(id: string, isPublished: boolean): Promise<boolean> {
+    const row = await supabaseAdmin<ZoneRow | null>("rpc/update_admin_zone", {
+      body: { p_zone_id: id, p_changes: { is_published: isPublished } },
+    });
+    return row !== null;
+  }
+
+  async deleteZone(input: {
+    id: string;
+    pinMode: ZonePinHandling;
+    targetZoneId?: string;
+    expectedPinCount: number;
+    confirmSlug?: string;
+  }): Promise<DeleteZoneResult> {
+    return supabaseAdmin<DeleteZoneResult>("rpc/delete_admin_zone", {
+      body: {
+        p_zone_id: input.id,
+        p_pin_mode: input.pinMode,
+        p_target_zone_id: input.targetZoneId ?? null,
+        p_expected_pin_count: input.expectedPinCount,
+        p_confirm_slug: input.confirmSlug ?? null,
+      },
+    });
   }
 
   async createZone(input: CreateZoneInput): Promise<Zone> {

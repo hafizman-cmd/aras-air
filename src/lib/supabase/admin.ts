@@ -19,6 +19,12 @@ export function getSupabaseAdminRequest(path: string) {
   return { url, headers };
 }
 
+export class SupabaseError extends Error {
+  constructor(path: string, status: number, readonly code?: string) {
+    super(`Supabase ${path} failed with HTTP ${status}${code ? ` (${code})` : ""}`);
+  }
+}
+
 export async function supabaseAdmin<T>(path: string, options: {
   query?: Record<string, string>;
   body?: unknown;
@@ -43,9 +49,9 @@ export async function supabaseAdmin<T>(path: string, options: {
   if (!response.ok) {
     const result = await response.json().catch(() => null);
     const code = typeof result?.code === "string" && /^[A-Z0-9]{5,8}$/.test(result.code)
-      ? ` (${result.code})`
-      : "";
-    throw new Error(`Supabase ${path} failed with HTTP ${response.status}${code}`);
+      ? result.code
+      : undefined;
+    throw new SupabaseError(path, response.status, code);
   }
   return response.json() as Promise<T>;
 }

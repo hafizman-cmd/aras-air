@@ -5,6 +5,7 @@ import { limitPinRequest } from "@/lib/guardrails/pin-rate-limit";
 import { createPinSchema } from "@/lib/guardrails/validation";
 import { PinPhotoError } from "@/lib/media/pin-photo";
 import { getRepository } from "@/lib/repo";
+import { SupabaseError } from "@/lib/supabase/admin";
 import type { HazardPin } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -64,6 +65,9 @@ export async function POST(request: Request) {
   } catch (err) {
     if (err instanceof PinPhotoError) {
       return NextResponse.json({ error: err.code, message: err.message }, { status: err.status });
+    }
+    if (err instanceof SupabaseError && err.code === "PZ001") {
+      return NextResponse.json({ error: "ZONE_NOT_FOUND", message: "The reporting zone is unavailable." }, { status: 404 });
     }
     const message = err instanceof Error ? err.message : "";
     if (message.startsWith("ZONE_NOT_FOUND: ")) {

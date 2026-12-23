@@ -6,10 +6,12 @@ import Link from "next/link";
 import { adminIsConfigured, hasAdminSession } from "@/lib/admin-session";
 import { translate } from "@/lib/language";
 import { getRepository } from "@/lib/repo";
+import { SupabaseRepository } from "@/lib/repo/supabase-adapter";
 import { buildSeedData } from "@/lib/seed";
 import { getServerLanguage } from "@/lib/server-language";
 import { formatMytStamp } from "@/lib/time";
 import { AdminSignIn, AdminZoneEditor } from "./AdminControls";
+import { AdminZoneManagement } from "./AdminZoneManagement";
 import { signOutAdmin } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -39,7 +41,10 @@ export default async function AdminPage({ searchParams }: {
 
   const params = await searchParams;
   const repo = getRepository();
-  const [zones, suggestions, pins] = await Promise.all([repo.listZones(), repo.listZoneSuggestions(), repo.listPins()]);
+  const [zones, suggestions, pins, managedZones] = await Promise.all([
+    repo.listZones(), repo.listZoneSuggestions(), repo.listPins(),
+    repo instanceof SupabaseRepository ? repo.listAdminZones() : null,
+  ]);
   const reportsById = new Map(pins.map((pin) => [pin.id, pin]));
   const pending = suggestions.filter((suggestion) => !suggestion.review);
   const reviewed = suggestions.filter((suggestion) => suggestion.review)
@@ -166,6 +171,7 @@ export default async function AdminPage({ searchParams }: {
           )}
         </section>
       </div>
+      {managedZones && <AdminZoneManagement zones={managedZones} />}
     </main>
   );
 }

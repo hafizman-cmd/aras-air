@@ -44,6 +44,13 @@ export interface Zone {
   updatedAt: string;
 }
 
+export interface AdminZone extends Zone {
+  isPublished: boolean;
+  pinCount: number;
+}
+
+export type ZonePinHandling = "unassign" | "reassign" | "delete_pins";
+
 export interface HazardPin {
   id: string;
   zoneId: string | null;
