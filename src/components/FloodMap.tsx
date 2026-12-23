@@ -1,0 +1,385 @@
+"use client";
+
+import { useLanguage } from "@/components/LanguageProvider";
+import { translate, type Language, type Message } from "@/lib/language";
+import L from "leaflet";
+import { Crosshair, LocateFixed, Minus, Plus, RotateCw } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { getReportPresentation } from "@/lib/categories";
+import { OFFLINE_TILES_ENABLED, TILE_ATTRIBUTION, TILE_URL_TEMPLATE } from "@/lib/constants";
+import { getEffectiveStatus } from "@/lib/time";
+import type { HazardPin, Zone } from "@/lib/types";
+
+interface FloodMapProps {
+  zone: Zone;
+  pins: readonly HazardPin[];
+  selectedPinId: string | null;
+  pickLocationMode: boolean;
+  pickedCoords: { lat: number; lng: number } | null;
+  nowMs: number;
+  onSelectPin?: (pinId: string) => void;
+  onPickLocation: (coords: { lat: number; lng: number }) => void;
+  onMapCenterChange?: (coords: { lat: number; lng: number; zoom: number }) => void;
+  priorityPinId?: string;
+  coveragePreviewKm?: number;
+  reportZone?: Zone;
+}
+
+function buildPinIcon(pin: HazardPin, selected: boolean, priority: boolean, nowMs: number, language: Language): L.DivIcon {
+  const status = getEffectiveStatus(pin, nowMs);
+  const { label, tone } = getReportPresentation(pin.category, status, language);
+  const depth = status === "active" && pin.depthCm ? ` · ${pin.depthCm} cm` : "";
+  const caption = document.createElement("span");
+  caption.className = "map-pin-caption";
+  caption.textContent = label + (depth && (priority || selected) ? depth : "") +
+    (pin.zoneSlug === null ? ` · ${translate(language, "Outside a zone")}` : "");
+  caption.dataset.tone = tone;
+  caption.dataset.selected = String(selected);
+  caption.dataset.priority = String(priority);
+  caption.dataset.pending = String(!!pin.isPendingSync);
+
+  return L.divIcon({
+    html: caption,
+    className: "aras-pin-icon",
+    iconSize: [24, 24],
+    iconAnchor: [12, 18],
+  });
+}
+function buildCrosshairIcon(): L.DivIcon {
+  const html = `
+    <div style="width:28px;height:28px;transform:translate(-50%,-50%);position:relative;">
+      <div style="position:absolute;left:50%;top:0;bottom:0;width:2px;margin-left:-1px;background:#B42318;"></div>
+      <div style="position:absolute;top:50%;left:0;right:0;height:2px;margin-top:-1px;background:#B42318;"></div>
+      <div style="position:absolute;left:8px;top:8px;width:12px;height:12px;border:2px solid #14171A;background:#FFFFFF;"></div>
+    </div>
+  `;
+  return L.divIcon({
+    html,
+    className: "aras-crosshair-icon",
+    iconSize: [0, 0],
+    iconAnchor: [0, 0],
+  });
+}
+
+export default function FloodMap({
+  zone,
+  pins,
+  selectedPinId,
+  pickLocationMode,
+  pickedCoords,
+  nowMs,
+  onSelectPin,
+  onPickLocation,
+  onMapCenterChange,
+  priorityPinId,
+  coveragePreviewKm,
+  reportZone,
+}: FloodMapProps) {
+  const { language, t } = useLanguage();
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<L.Map | null>(null);
+  const tileLayerRef = useRef<L.TileLayer | null>(null);
+  const markersLayerRef = useRef<L.LayerGroup | null>(null);
+  const pickedMarkerRef = useRef<L.Marker | null>(null);
+  const coverageCircleRef = useRef<L.Circle | null>(null);
+  const currentZoneSlugRef = useRef<string>(zone.slug);
+  const pickModeRef = useRef<boolean>(pickLocationMode);
+  const onPickLocationRef = useRef(onPickLocation);
+  const onSelectPinRef = useRef(onSelectPin);
+  const onMapCenterChangeRef = useRef(onMapCenterChange);
+  const [tileStatus, setTileStatus] = useState<"loading" | "ready" | "unavailable">("loading");
+  const [locateMessage, setLocateMessage] = useState<Message | null>(null);
+
+  pickModeRef.current = pickLocationMode;
+  onPickLocationRef.current = onPickLocation;
+  onSelectPinRef.current = onSelectPin;
+  onMapCenterChangeRef.current = onMapCenterChange;
+
+  // Initialize Leaflet map once.
+  useEffect(() => {
+    if (!containerRef.current || mapRef.current) return;
+
+    const map = L.map(containerRef.current, {
+      center: [zone.centerLat, zone.centerLng],
+      zoom: zone.defaultZoom,
+      zoomControl: false,
+      attributionControl: true,
+      maxZoom: 19,
+      minZoom: 5,
+    });
+    map.attributionControl.setPrefix(false);
+
+    const tileLayer = L.tileLayer(TILE_URL_TEMPLATE, {
+      attribution: TILE_ATTRIBUTION,
+      maxZoom: 19,
+      // Only offline packs need CORS-readable tiles.
+      crossOrigin: OFFLINE_TILES_ENABLED,
+    });
+
+    const failedTiles = new Set<HTMLElement>();
+    let tileTimeout: number | undefined;
+    const tileEvents: L.LeafletEventHandlerFnMap = {
+      loading: () => {
+        window.clearTimeout(tileTimeout);
+        setTileStatus(failedTiles.size ? "unavailable" : "loading");
+        tileTimeout = window.setTimeout(() => setTileStatus("unavailable"), 8000);
+      },
+      tileerror: (event: L.TileErrorEvent) => {
+        failedTiles.add(event.tile);
+        setTileStatus("unavailable");
+      },
+      tileunload: (event: L.TileEvent) => {
+        if (failedTiles.delete(event.tile) && !failedTiles.size && !tileLayer.isLoading()) {
+          setTileStatus("ready");
+        }
+      },
+      load: () => {
+        window.clearTimeout(tileTimeout);
+        setTileStatus(failedTiles.size ? "unavailable" : "ready");
+      },
+    };
+    tileLayer.on(tileEvents);
+
+    tileLayer.addTo(map);
+    const layerGroup = L.layerGroup().addTo(map);
+
+    const handleMapClick = (evt: L.LeafletMouseEvent) => {
+      if (pickModeRef.current) {
+        const { lat, lng } = evt.latlng.wrap();
+        onPickLocationRef.current({
+          lat: Number(lat.toFixed(6)),
+          lng: Number(lng.toFixed(6)),
+        });
+      }
+    };
+
+    const handleMoveEnd = () => {
+      const center = map.getCenter().wrap();
+      if (onMapCenterChangeRef.current) {
+        onMapCenterChangeRef.current({
+          lat: Number(center.lat.toFixed(6)),
+          lng: Number(center.lng.toFixed(6)),
+          zoom: map.getZoom(),
+        });
+      }
+    };
+    map.on("click", handleMapClick);
+    map.on("moveend", handleMoveEnd);
+
+    mapRef.current = map;
+    tileLayerRef.current = tileLayer;
+    markersLayerRef.current = layerGroup;
+
+    // Keep the geographic center as the mobile sheet changes height.
+    const observer = typeof ResizeObserver === "function"
+      ? new ResizeObserver(() => map.invalidateSize())
+      : null;
+    observer?.observe(containerRef.current);
+
+    return () => {
+      observer?.disconnect();
+      window.clearTimeout(tileTimeout);
+      tileLayer.off(tileEvents);
+      map.off("click", handleMapClick);
+      map.off("moveend", handleMoveEnd);
+      map.remove();
+      mapRef.current = null;
+      tileLayerRef.current = null;
+      markersLayerRef.current = null;
+      pickedMarkerRef.current = null;
+      coverageCircleRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Re-center map when switching zones.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (currentZoneSlugRef.current !== zone.slug) {
+      currentZoneSlugRef.current = zone.slug;
+      map.setView([zone.centerLat, zone.centerLng], zone.defaultZoom, { animate: false });
+    }
+  }, [zone.slug, zone.centerLat, zone.centerLng, zone.defaultZoom]);
+
+  // Place readable severity labels at each reported location.
+  useEffect(() => {
+    const layer = markersLayerRef.current;
+    if (!layer) return;
+    layer.clearLayers();
+
+    for (const pin of pins) {
+      const isSelected = pin.id === selectedPinId;
+      const isPriority = pin.id === priorityPinId;
+      const { label, tone } = getReportPresentation(pin.category, getEffectiveStatus(pin, nowMs), language);
+      const marker = L.marker([pin.lat, pin.lng], {
+        icon: buildPinIcon(pin, isSelected, isPriority, nowMs, language),
+        zIndexOffset: isSelected || isPriority ? 600 : tone === "danger" ? 300 : 100,
+        keyboard: true,
+        title: `${label}: ${pin.streetName}`,
+      });
+      marker.on("click", () => {
+        if (pickModeRef.current) {
+          onPickLocationRef.current({
+            lat: Number(pin.lat.toFixed(6)),
+            lng: Number(pin.lng.toFixed(6)),
+          });
+          return;
+        }
+        onSelectPinRef.current?.(pin.id);
+      });
+      marker.addTo(layer);
+      marker.getElement()?.setAttribute("aria-label", `${label}, ${pin.streetName}`);
+    }
+  }, [pins, selectedPinId, priorityPinId, nowMs, language]);
+
+  const selectedPin = pins.find((pin) => pin.id === selectedPinId);
+  const selectedLat = selectedPin?.lat;
+  const selectedLng = selectedPin?.lng;
+
+  // Pan when a report is selected, independently of marker list refreshes.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || pickModeRef.current || selectedLat === undefined || selectedLng === undefined) return;
+    const position: L.LatLngTuple = [selectedLat, selectedLng];
+    if (!map.getBounds().contains(position)) {
+      map.panTo(position, { animate: false });
+    }
+  }, [selectedPinId, selectedLat, selectedLng]);
+
+  // Show crosshair marker when composer is picking coordinates.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    if (pickLocationMode && pickedCoords) {
+      if (!pickedMarkerRef.current) {
+        pickedMarkerRef.current = L.marker([pickedCoords.lat, pickedCoords.lng], {
+          icon: buildCrosshairIcon(),
+          interactive: false,
+          zIndexOffset: 900,
+        }).addTo(map);
+      } else {
+        pickedMarkerRef.current.setLatLng([pickedCoords.lat, pickedCoords.lng]);
+      }
+    } else if (pickedMarkerRef.current) {
+      pickedMarkerRef.current.remove();
+      pickedMarkerRef.current = null;
+    }
+  }, [pickLocationMode, pickedCoords]);
+
+  const isCoveragePreview = coveragePreviewKm !== undefined;
+  const coverageLat = isCoveragePreview ? pickedCoords?.lat : reportZone?.centerLat;
+  const coverageLng = isCoveragePreview ? pickedCoords?.lng : reportZone?.centerLng;
+  const coverageKm = coveragePreviewKm ?? reportZone?.corridorRadiusKm;
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (coverageLat === undefined || coverageLng === undefined || coverageKm === undefined) {
+      coverageCircleRef.current?.remove();
+      coverageCircleRef.current = null;
+      return;
+    }
+
+    const center: L.LatLngTuple = [coverageLat, coverageLng];
+    const radius = coverageKm * 1000;
+    if (coverageCircleRef.current) {
+      coverageCircleRef.current.setLatLng(center).setRadius(radius);
+    } else {
+      coverageCircleRef.current = L.circle(center, {
+        radius,
+        color: "#165b55",
+        fillColor: "#278576",
+        fillOpacity: 0.22,
+        weight: 2,
+        interactive: false,
+      }).addTo(map);
+    }
+    if (isCoveragePreview) {
+      map.fitBounds(coverageCircleRef.current.getBounds(), {
+        padding: [18, 18], maxZoom: 16, animate: false,
+      });
+    }
+  }, [coverageLat, coverageLng, coverageKm, isCoveragePreview]);
+
+  const handleLocate = () => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setLocateMessage("GPS unavailable");
+      window.setTimeout(() => setLocateMessage(null), 2200);
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(6));
+        const lng = Number(pos.coords.longitude.toFixed(6));
+        mapRef.current?.setView([lat, lng], Math.max(mapRef.current.getZoom(), 15), {
+          animate: false,
+        });
+        if (pickModeRef.current) {
+          onPickLocationRef.current({ lat, lng });
+        }
+        setLocateMessage("Showing your location");
+        window.setTimeout(() => setLocateMessage(null), 2000);
+      },
+      () => {
+        setLocateMessage("Could not get your location");
+        window.setTimeout(() => setLocateMessage(null), 2200);
+      },
+      { enableHighAccuracy: true, timeout: 6000 }
+    );
+  };
+
+  return (
+    <div className="map-surface" data-picking={pickLocationMode}>
+      {/* Leaflet adds its own classes to the map container. */}
+      <div ref={containerRef} className="aras-map-container" />
+
+      {((pickLocationMode && !isCoveragePreview) || tileStatus !== "ready" || locateMessage) && (
+        <div className="map-caption">
+          {pickLocationMode && !isCoveragePreview && tileStatus !== "unavailable" && (
+            <span><Crosshair size={16} aria-hidden="true" /> {t("Tap the map to set the pin")}</span>
+          )}
+          <div className="map-status" role="status">
+            {tileStatus === "loading" && <span>{t("Loading street map…")}</span>}
+            {tileStatus === "unavailable" && <span>{t("Could not load all street map tiles.")}</span>}
+            {locateMessage && <span>{t(locateMessage)}</span>}
+          </div>
+          {tileStatus === "unavailable" && (
+            <button type="button" className="action map-retry" onClick={() => tileLayerRef.current?.redraw()}>
+              <RotateCw size={15} aria-hidden="true" /> {t("Retry map")}
+            </button>
+          )}
+        </div>
+      )}
+
+      <div className="map-controls">
+        <div className="zoom-controls">
+          <button type="button" className="action icon-action" aria-label={t("Zoom in")} onClick={() => mapRef.current?.zoomIn()}>
+            <Plus size={20} aria-hidden="true" />
+          </button>
+          <button type="button" className="action icon-action" aria-label={t("Zoom out")} onClick={() => mapRef.current?.zoomOut()}>
+            <Minus size={20} aria-hidden="true" />
+          </button>
+        </div>
+        {!isCoveragePreview && (
+          <button type="button" className="action icon-action" aria-label={t("Find my location")} onClick={handleLocate}>
+            <LocateFixed size={19} aria-hidden="true" />
+          </button>
+        )}
+      </div>
+
+      {isCoveragePreview && (
+        <button type="button" className="action zone-map-locate" onClick={handleLocate}>
+          <LocateFixed size={16} aria-hidden="true" /> {t("Use my location")}
+        </button>
+      )}
+
+      {!isCoveragePreview && <ul className="map-legend" aria-label={t("Map severity legend")}>
+        <li><span className="severity-dot" data-tone="danger" /> {t("High risk")}</li>
+        <li><span className="severity-dot" data-tone="caution" /> {t("Caution")}</li>
+        <li><span className="severity-dot" data-tone="clear" /> {t("Clear route")}</li>
+      </ul>}
+    </div>
+  );
+}

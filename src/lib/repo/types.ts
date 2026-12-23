@@ -1,0 +1,26 @@
+import type {
+  CreatePinInput,
+  CreateZoneInput,
+  HazardPin,
+  PinVote,
+  VotePinInput,
+  Zone,
+  ZonePayload,
+  ZoneSuggestion,
+} from "../types";
+
+export interface DataRepository {
+  listZones(): Promise<Zone[]>;
+  getZoneBySlug(slug: string): Promise<Zone | null>;
+  createZone(input: CreateZoneInput): Promise<Zone>;
+  getZonePayload(slug: string): Promise<ZonePayload | null>;
+  listPins(zoneSlug?: string | null): Promise<HazardPin[]>;
+  getPinPhoto(id: string): Promise<string | null>;
+  listZoneSuggestions(): Promise<ZoneSuggestion[]>;
+  publishZoneFromReports(input: CreateZoneInput, reportIds: string[]): Promise<{ zone: Zone; assignedCount: number }>;
+  publishZoneSuggestion(id: string, input: CreateZoneInput, reportIds: string[]): Promise<{ zone: Zone; assignedCount: number }>;
+  dismissZoneSuggestion(id: string): Promise<void>;
+  assignUnzonedReports(zoneSlug: string, reportIds: string[]): Promise<HazardPin[]>;
+  createPin(input: CreatePinInput, clientHash?: string): Promise<{ pin: HazardPin; deduplicated: boolean }>;
+  votePin(input: VotePinInput, voterHash: string): Promise<{ pin: HazardPin; vote: PinVote; deduplicated: boolean }>;
+}

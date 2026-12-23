@@ -1,0 +1,191 @@
+export type FloodMode = "flash" | "monsoon";
+
+export type FlashCategory =
+  | "flood_ankle"
+  | "flood_knee"
+  | "flood_deep"
+  | "fallen_tree"
+  | "road_closed"
+  | "lorong_detour"
+  | "cleared";
+
+export type MonsoonCategory =
+  | "road_cut_off"
+  | "boat_access"
+  | "pps_update"
+  | "supply_sos"
+  | "cleared";
+
+export type PinCategory = FlashCategory | MonsoonCategory;
+
+export type PinStatus = "active" | "cleared" | "expired" | "hidden";
+
+export type Passability =
+  | "all_vehicles"
+  | "high_clearance"
+  | "boat_only"
+  | "impassable";
+
+export type VoteAction = "confirm" | "clear" | "flag";
+
+export interface Zone {
+  id: string;
+  slug: string;
+  name: string;
+  state: string;
+  mode: FloodMode;
+  centerLat: number;
+  centerLng: number;
+  defaultZoom: number;
+  corridorRadiusKm: number;
+  description: string;
+  isSeeded: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface HazardPin {
+  id: string;
+  zoneId: string | null;
+  zoneSlug: string | null;
+  mode: FloodMode;
+  category: PinCategory;
+  title: string;
+  streetName: string;
+  note: string;
+  detourNote: string;
+  depthCm: number | null;
+  passability: Passability | null;
+  lat: number;
+  lng: number;
+  reporterLabel: string;
+  photoDataUrl?: string | null;
+  photoBytes?: number | null;
+  ttlMinutes: number;
+  expiresAt: string;
+  status: PinStatus;
+  confirmCount: number;
+  clearedCount: number;
+  flagCount?: number;
+  lastConfirmedAt: string;
+  idempotencyKey: string;
+  createdAt: string;
+  updatedAt: string;
+  /** Client-only flag indicating this pin is queued locally awaiting sync */
+  isPendingSync?: boolean;
+}
+
+export interface PinVote {
+  id: string;
+  pinId: string;
+  action: VoteAction;
+  idempotencyKey: string;
+  note: string;
+  createdAt: string;
+}
+
+export interface CreateZoneInput {
+  slug: string;
+  name: string;
+  state: string;
+  mode: FloodMode;
+  centerLat: number;
+  centerLng: number;
+  defaultZoom: number;
+  corridorRadiusKm: number;
+  description?: string;
+}
+
+export interface PlaceSearchResult {
+  name: string;
+  locality: string;
+  state: string;
+  lat: number;
+  lng: number;
+}
+
+export interface CreatePinInput {
+  zoneSlug: string | null;
+  mode: FloodMode;
+  category: PinCategory;
+  title: string;
+  streetName: string;
+  note?: string;
+  detourNote?: string;
+  depthCm?: number | null;
+  passability?: Passability | null;
+  lat: number;
+  lng: number;
+  reporterLabel?: string;
+  photoDataUrl?: string | null;
+  photoBytes?: number | null;
+  ttlMinutes: number;
+  idempotencyKey: string;
+}
+
+export interface ZoneSuggestion {
+  id: string;
+  centerLat: number;
+  centerLng: number;
+  radiusKm: number;
+  reportIds: string[];
+  createdAt: string;
+  updatedAt: string;
+  review?: { status: "dismissed"; reviewedAt: string }
+    | { status: "published"; reviewedAt: string; zoneSlug: string; assignedCount: number };
+}
+
+export interface VotePinInput {
+  pinId: string;
+  action: VoteAction;
+  idempotencyKey: string;
+  note?: string;
+}
+
+export interface ZoneSummaryCounts {
+  active: number;
+  hazard: number;
+  cleared: number;
+  expired: number;
+  total: number;
+  byCategory: Record<string, number>;
+}
+
+export interface ZonePayload {
+  zone: Zone;
+  pins: HazardPin[];
+  summary: ZoneSummaryCounts;
+  generatedAt: string;
+}
+
+export interface PendingQueueItem {
+  id: string;
+  type: "create_pin" | "vote_pin";
+  idempotencyKey: string;
+  payload: CreatePinInput | VotePinInput;
+  createdAt: string;
+  attempts: number;
+  lastError: string | null;
+  status: "pending" | "syncing" | "failed";
+}
+
+export interface CachedZoneSnapshot {
+  slug: string;
+  zone: Zone;
+  pins: HazardPin[];
+  savedAt: string;
+  tileCount: number;
+  approxBytes: number;
+  tileSource?: string;
+  tileTargetCount?: number;
+}
+
+export interface EmergencyContact {
+  id: string;
+  code: string;
+  name: string;
+  number: string;
+  channel: string;
+  notes: string;
+  url?: string;
+}

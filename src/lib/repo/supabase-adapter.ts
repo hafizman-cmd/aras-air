@@ -1,0 +1,282 @@
+import { isPointInZone } from "../geo";
+import { sanitizePinPhoto } from "../media/pin-photo";
+import { computeZoneSummary } from "../share";
+import { supabaseAdmin } from "../supabase/admin";
+import { uploadPinPhoto } from "../supabase/pin-photos";
+import type {
+  CreatePinInput,
+  HazardPin,
+  PinVote,
+  VotePinInput,
+  Zone,
+  ZonePayload,
+  ZoneSuggestion,
+} from "../types";
+import type { DataRepository } from "./types";
+
+interface ZoneRow {
+  id: string;
+  slug: string;
+  name: string;
+  state: string;
+  mode: Zone["mode"];
+  center_lat: number;
+  center_lng: number;
+  default_zoom: number;
+  corridor_radius_km: number;
+  description: string;
+  is_seeded: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+interface PinRow {
+  id: string;
+  zone_id: string | null;
+  zone: { slug: string } | null;
+  mode: HazardPin["mode"];
+  category: HazardPin["category"];
+  title: string;
+  street_name: string;
+  note: string;
+  detour_note: string;
+  depth_cm: number | null;
+  passability: HazardPin["passability"];
+  lat: number;
+  lng: number;
+  reporter_label: string;
+  ttl_minutes: number;
+  expires_at: string;
+  status: HazardPin["status"];
+  confirm_count: number;
+  cleared_count: number;
+  flag_count: number;
+  last_confirmed_at: string;
+  idempotency_key: string;
+  created_at: string;
+  updated_at: string;
+}
+
+interface VoteRow {
+  id: string;
+  pin_id: string;
+  action: PinVote["action"];
+  idempotency_key: string;
+  note: string;
+  created_at: string;
+}
+
+const PIN_SELECT = [
+  "id", "zone_id", "zone:zones(slug)", "mode", "category", "title", "street_name",
+  "note", "detour_note", "depth_cm", "passability", "lat", "lng", "reporter_label",
+  "ttl_minutes", "expires_at", "status", "confirm_count",
+  "cleared_count", "flag_count", "last_confirmed_at", "idempotency_key", "created_at", "updated_at",
+].join(",");
+
+function toZone(row: ZoneRow): Zone {
+  return {
+    id: row.id,
+    slug: row.slug,
+    name: row.name,
+    state: row.state,
+    mode: row.mode,
+    centerLat: row.center_lat,
+    centerLng: row.center_lng,
+    defaultZoom: row.default_zoom,
+    corridorRadiusKm: row.corridor_radius_km,
+    description: row.description,
+    isSeeded: row.is_seeded,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function toPin(row: PinRow): HazardPin {
+  return {
+    id: row.id,
+    zoneId: row.zone_id,
+    zoneSlug: row.zone?.slug ?? null,
+    mode: row.mode,
+    category: row.category,
+    title: row.title,
+    streetName: row.street_name,
+    note: row.note,
+    detourNote: row.detour_note,
+    depthCm: row.depth_cm,
+    passability: row.passability,
+    lat: row.lat,
+    lng: row.lng,
+    reporterLabel: row.reporter_label,
+    ttlMinutes: row.ttl_minutes,
+    expiresAt: row.expires_at,
+    status: row.status,
+    confirmCount: row.confirm_count,
+    clearedCount: row.cleared_count,
+    flagCount: row.flag_count,
+    lastConfirmedAt: row.last_confirmed_at,
+    idempotencyKey: row.idempotency_key,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+async function findPinByKey(key: string) {
+  const [pin] = await supabaseAdmin<PinRow[]>("pins", {
+    query: { select: PIN_SELECT, idempotency_key: `eq.${key}` },
+  });
+  return pin;
+}
+
+async function listVisiblePins(zoneFilter?: string): Promise<HazardPin[]> {
+  const rows = await supabaseAdmin<PinRow[]>("pins", {
+    query: {
+      select: PIN_SELECT,
+      status: "eq.active",
+      expires_at: "gt.now",
+      order: "updated_at.desc,id.asc",
+      ...(zoneFilter && { zone_id: zoneFilter }),
+    },
+  });
+  return rows.map(toPin);
+}
+
+export class SupabaseRepository implements DataRepository {
+  async listZones(): Promise<Zone[]> {
+    const rows = await supabaseAdmin<ZoneRow[]>("zones", { query: { order: "updated_at.desc,id.asc" } });
+    return rows.map(toZone);
+  }
+
+  async getZoneBySlug(slug: string): Promise<Zone | null> {
+    const [row] = await supabaseAdmin<ZoneRow[]>("zones", { query: { slug: `eq.${slug}` } });
+    return row ? toZone(row) : null;
+  }
+
+  async createZone(): Promise<Zone> {
+    throw new Error("NOT_IMPLEMENTED: Implement createZone via public.zones insert.");
+  }
+
+  async getZonePayload(slug: string): Promise<ZonePayload | null> {
+    const zone = await this.getZoneBySlug(slug);
+    if (!zone) return null;
+    const pins = await listVisiblePins(`eq.${zone.id}`);
+    return { zone, pins, summary: computeZoneSummary(pins), generatedAt: new Date().toISOString() };
+  }
+
+  async listPins(zoneSlug?: string | null): Promise<HazardPin[]> {
+    if (zoneSlug === undefined) return listVisiblePins();
+    if (zoneSlug === null) return listVisiblePins("is.null");
+    const zone = await this.getZoneBySlug(zoneSlug);
+    return zone ? listVisiblePins(`eq.${zone.id}`) : [];
+  }
+
+  async getPinPhoto(id: string): Promise<string | null> {
+    const [row] = await supabaseAdmin<{ photo_url: string | null }[]>("pins", {
+      query: { select: "photo_url", id: `eq.${id}`, status: "in.(active,cleared)", expires_at: "gt.now" },
+    });
+    return row?.photo_url ?? null;
+  }
+
+  async listZoneSuggestions(): Promise<ZoneSuggestion[]> {
+    throw new Error("NOT_IMPLEMENTED: Implement listZoneSuggestions for Supabase.");
+  }
+
+  async publishZoneSuggestion(): Promise<{ zone: Zone; assignedCount: number }> {
+    throw new Error("NOT_IMPLEMENTED: Implement publishZoneSuggestion for Supabase.");
+  }
+
+  async publishZoneFromReports(): Promise<{ zone: Zone; assignedCount: number }> {
+    throw new Error("NOT_IMPLEMENTED: Implement publishZoneFromReports for Supabase.");
+  }
+
+  async dismissZoneSuggestion(): Promise<void> {
+    throw new Error("NOT_IMPLEMENTED: Implement dismissZoneSuggestion for Supabase.");
+  }
+
+  async assignUnzonedReports(): Promise<HazardPin[]> {
+    throw new Error("NOT_IMPLEMENTED: Implement assignUnzonedReports for Supabase.");
+  }
+
+  async createPin(input: CreatePinInput, clientHash?: string): Promise<{ pin: HazardPin; deduplicated: boolean }> {
+    const existing = await findPinByKey(input.idempotencyKey);
+    if (existing) return { pin: toPin(existing), deduplicated: true };
+
+    const zone = input.zoneSlug === null
+      ? (await this.listZones()).filter((candidate) => isPointInZone(input, candidate))
+        .sort((a, b) => a.corridorRadiusKm - b.corridorRadiusKm || a.slug.localeCompare(b.slug))[0]
+      : await this.getZoneBySlug(input.zoneSlug);
+    if (input.zoneSlug !== null && !zone) {
+      throw new Error(`ZONE_NOT_FOUND: Unknown zone "${input.zoneSlug}".`);
+    }
+    if (zone && !isPointInZone(input, zone)) {
+      throw new Error(`OUTSIDE_ZONE: This location is outside ${zone.name}. Adjust the pin or choose a zone that covers it.`);
+    }
+
+    const photo = input.photoDataUrl == null ? null : await sanitizePinPhoto(input.photoDataUrl);
+    const photoPath = photo ? await uploadPinPhoto(input.idempotencyKey, photo) : null;
+
+    const cleared = input.category === "cleared";
+    const [inserted] = await supabaseAdmin<PinRow[]>("pins", {
+      query: { on_conflict: "idempotency_key", select: PIN_SELECT },
+      prefer: "resolution=ignore-duplicates,return=representation",
+      body: {
+        zone_id: zone?.id ?? null,
+        mode: input.mode,
+        category: input.category,
+        title: input.title,
+        street_name: input.streetName,
+        note: input.note ?? "",
+        detour_note: input.detourNote ?? "",
+        depth_cm: input.depthCm ?? null,
+        passability: input.passability ?? null,
+        lat: input.lat,
+        lng: input.lng,
+        reporter_label: input.reporterLabel || "ANON",
+        photo_url: photoPath,
+        photo_bytes: photo?.byteLength ?? null,
+        ttl_minutes: input.ttlMinutes,
+        expires_at: new Date(Date.now() + input.ttlMinutes * 60_000).toISOString(),
+        status: cleared ? "cleared" : "active",
+        confirm_count: cleared ? 0 : 1,
+        cleared_count: cleared ? 1 : 0,
+        idempotency_key: input.idempotencyKey,
+        source_hash: clientHash ?? null,
+      },
+    });
+    if (inserted) return { pin: toPin(inserted), deduplicated: false };
+
+    // A simultaneous insert can win after the initial lookup.
+    const winner = await findPinByKey(input.idempotencyKey);
+    if (!winner) throw new Error("Unable to resolve duplicate report");
+    return { pin: toPin(winner), deduplicated: true };
+  }
+
+  async votePin(
+    input: VotePinInput,
+    voterHash: string
+  ): Promise<{ pin: HazardPin; vote: PinVote; deduplicated: boolean }> {
+    const result = await supabaseAdmin<{ pin: PinRow; vote: VoteRow; deduplicated: boolean } | null>("rpc/record_pin_vote", {
+      body: {
+        p_pin_id: input.pinId,
+        p_action: input.action,
+        p_idempotency_key: input.idempotencyKey,
+        p_voter_hash: voterHash,
+        p_note: input.note ?? "",
+      },
+    });
+    if (!result) throw new Error("PIN_NOT_FOUND: No available report for this vote.");
+
+    const { pin, vote, deduplicated } = result;
+    return {
+      pin: toPin(pin),
+      vote: {
+        id: vote.id,
+        pinId: vote.pin_id,
+        action: vote.action,
+        idempotencyKey: vote.idempotency_key,
+        note: vote.note,
+        createdAt: vote.created_at,
+      },
+      deduplicated,
+    };
+  }
+}

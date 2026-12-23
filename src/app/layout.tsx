@@ -1,0 +1,53 @@
+import type { Metadata, Viewport } from "next";
+import { LanguageProvider } from "@/components/LanguageProvider";
+import { PwaRegistrar } from "@/components/PwaRegistrar";
+import { languageTag, manifestPath, translate } from "@/lib/language";
+import { getServerLanguage } from "@/lib/server-language";
+import "./globals.css";
+
+export async function generateMetadata(): Promise<Metadata> {
+  const language = await getServerLanguage();
+  return {
+    title: {
+      default: `Aras Air | ${translate(language, "Malaysia Flood Dispatch Board")}`,
+      template: "%s | Aras Air",
+    },
+    description: translate(language, "Mobile-first civic flood dispatch map for Malaysia. Street-level water depth reports, lorong detour notes, TTL expiry, and offline queue with zero login."),
+    manifest: manifestPath[language],
+    icons: {
+      icon: [
+        { url: "/icons/icon-mark.svg", type: "image/svg+xml" },
+        { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+      ],
+      apple: [{ url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }],
+    },
+    appleWebApp: {
+      capable: true,
+      title: "Aras Air",
+      statusBarStyle: "default",
+    },
+  };
+}
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#F7F6F2",
+};
+
+export default async function RootLayout({
+  children,
+}: Readonly<{
+  children: React.ReactNode;
+}>) {
+  const language = await getServerLanguage();
+  return (
+    <html lang={languageTag[language]}>
+      <body>
+        <PwaRegistrar />
+        <LanguageProvider initialLanguage={language}>{children}</LanguageProvider>
+      </body>
+    </html>
+  );
+}

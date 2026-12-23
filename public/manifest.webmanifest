@@ -1,0 +1,51 @@
+{
+  "name": "Aras Air - Flood Dispatch Board",
+  "short_name": "Aras Air",
+  "description": "Street-level flood updates, lorong detour notes, and offline survival board for Malaysia.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#F7F6F2",
+  "theme_color": "#F7F6F2",
+  "lang": "en-MY",
+  "categories": ["utilities", "navigation", "weather"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icons/icon-mark.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Sri Muda (Flash)",
+      "short_name": "Sri Muda",
+      "url": "/zone/shah-alam-sri-muda"
+    },
+    {
+      "name": "Pasir Mas (Monsoon)",
+      "short_name": "Pasir Mas",
+      "url": "/zone/kelantan-pasir-mas"
+    }
+  ]
+}
