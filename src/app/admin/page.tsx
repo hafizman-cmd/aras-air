@@ -6,6 +6,7 @@ import Link from "next/link";
 import { adminIsConfigured, hasAdminSession } from "@/lib/admin-session";
 import { translate } from "@/lib/language";
 import { getRepository } from "@/lib/repo";
+import { buildSeedData } from "@/lib/seed";
 import { getServerLanguage } from "@/lib/server-language";
 import { formatMytStamp } from "@/lib/time";
 import { AdminSignIn, AdminZoneEditor } from "./AdminControls";
@@ -49,7 +50,7 @@ export default async function AdminPage({ searchParams }: {
   const supportingReports = sourceReport ? unzoned : (editing?.reportIds ?? []).flatMap((id) => reportsById.get(id) ?? []);
   const reports = supportingReports.map((report) => ({ ...report, photoDataUrl: null, idempotencyKey: "" }));
   const editorOpen = !!(editing || sourceReport || params.new === "1");
-  const baseZone = zones[0];
+  const baseZone = zones[0] ?? buildSeedData().zones[0];
   const published = zones.find((zone) => zone.slug === params.published);
   const publishedReview = reviewed.find((item) => item.review?.status === "published" && item.review.zoneSlug === published?.slug)?.review;
   const manualCount = params.assigned && /^\d{1,3}$/.test(params.assigned) ? Number(params.assigned) : 0;
@@ -156,7 +157,7 @@ export default async function AdminPage({ searchParams }: {
             )}
           </div>
           {sourceReport && <p className="report-secondary"><Localized message="Starting from {0}." values={[sourceReport.streetName]} /></p>}
-          {baseZone && editorOpen ? (
+          {editorOpen ? (
             <AdminZoneEditor key={editing?.id ?? sourceReport?.id ?? "manual"} zones={zones} baseZone={baseZone} suggestion={editing} sourceReport={sourceReport ? { id: sourceReport.id, lat: sourceReport.lat, lng: sourceReport.lng, mode: sourceReport.mode } : undefined} reports={reports} nowMs={Date.now()} />
           ) : (
             <p className="report-secondary">{params.suggestion ? <Localized message="This suggestion is no longer awaiting review." />

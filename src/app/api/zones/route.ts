@@ -82,6 +82,7 @@ export async function POST(request: Request) {
         { status: 409 }
       );
     }
-    return NextResponse.json({ error: "SERVER_ERROR", message }, { status: 500 });
+    console.error("Zone API creation failed", err);
+    return NextResponse.json({ error: "SERVER_ERROR", message: "Unable to create zone." }, { status: 500 });
   }
 }

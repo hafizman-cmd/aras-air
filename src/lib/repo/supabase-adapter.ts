@@ -5,6 +5,7 @@ import { supabaseAdmin } from "../supabase/admin";
 import { uploadPinPhoto } from "../supabase/pin-photos";
 import type {
   CreatePinInput,
+  CreateZoneInput,
   HazardPin,
   PinVote,
   VotePinInput,
@@ -151,8 +152,8 @@ export class SupabaseRepository implements DataRepository {
     return row ? toZone(row) : null;
   }
 
-  async createZone(): Promise<Zone> {
-    throw new Error("NOT_IMPLEMENTED: Implement createZone via public.zones insert.");
+  async createZone(input: CreateZoneInput): Promise<Zone> {
+    return (await this.publishZoneFromReports(input, [])).zone;
   }
 
   async getZonePayload(slug: string): Promise<ZonePayload | null> {
@@ -182,15 +183,32 @@ export class SupabaseRepository implements DataRepository {
   }
 
   async publishZoneSuggestion(): Promise<{ zone: Zone; assignedCount: number }> {
-    throw new Error("NOT_IMPLEMENTED: Implement publishZoneSuggestion for Supabase.");
+    throw new Error("SUGGESTION_NOT_FOUND");
   }
 
-  async publishZoneFromReports(): Promise<{ zone: Zone; assignedCount: number }> {
-    throw new Error("NOT_IMPLEMENTED: Implement publishZoneFromReports for Supabase.");
+  async publishZoneFromReports(input: CreateZoneInput, reportIds: string[]): Promise<{ zone: Zone; assignedCount: number }> {
+    const result = await supabaseAdmin<{ zone: ZoneRow; assignedCount: number } | null>("rpc/publish_zone", {
+      body: {
+        p_zone: {
+          slug: input.slug,
+          name: input.name,
+          state: input.state,
+          mode: input.mode,
+          center_lat: input.centerLat,
+          center_lng: input.centerLng,
+          default_zoom: input.defaultZoom,
+          corridor_radius_km: input.corridorRadiusKm,
+          description: input.description ?? "",
+        },
+        p_report_ids: reportIds.filter((id) => /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)),
+      },
+    });
+    if (!result) throw new Error(`ZONE_EXISTS: A zone with slug "${input.slug}" already exists.`);
+    return { zone: toZone(result.zone), assignedCount: result.assignedCount };
   }
 
   async dismissZoneSuggestion(): Promise<void> {
-    throw new Error("NOT_IMPLEMENTED: Implement dismissZoneSuggestion for Supabase.");
+    throw new Error("SUGGESTION_NOT_FOUND");
   }
 
   async assignUnzonedReports(): Promise<HazardPin[]> {

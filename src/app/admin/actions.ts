@@ -46,15 +46,18 @@ export async function publishAdminZone(input: unknown): Promise<{ error: string 
   if (!parsed.success) return { error: "Check the zone name, state, and map coverage." };
 
   const { zone, suggestionId, reportIds } = parsed.data;
-  const repo = getRepository();
   let assignedCount: number;
   try {
+    const repo = getRepository();
     const result = suggestionId
       ? await repo.publishZoneSuggestion(suggestionId, zone, reportIds)
       : await repo.publishZoneFromReports(zone, reportIds);
     assignedCount = result.assignedCount;
   } catch (error) {
-    return { error: reviewError(error, "Could not save the zone. Try again.") };
+    const fallback = "Could not save the zone. Try again.";
+    const message = reviewError(error, fallback);
+    if (message === fallback) console.error("Admin zone publication failed", error);
+    return { error: message };
   }
   revalidatePath("/admin");
   revalidatePath("/");

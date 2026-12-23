@@ -16,9 +16,13 @@ Open `http://localhost:3000` (defaults to `shah-alam-sri-muda` in Flash mode). S
 
 ## Admin access
 
-Set `ADMIN_PASSWORD` to a unique password of at least 16 characters in `.env.local` or in the deployment's server environment. Restart the server and open `/admin`. Production sign-in uses a secure cookie and requires HTTPS. This setup is for a single operator on a single running instance. Sessions expire after eight hours and clear when the server restarts.
+Set `ADMIN_PASSWORD` to a unique password of at least 16 characters. In production, also set the server-only `ADMIN_SESSION_SECRET` to 64 hexadecimal characters generated with `openssl rand -hex 32`. Use the same secret across all instances serving the deployment. Production admin access requires HTTPS and a valid signing secret. Local development can leave the secret blank to use the admin password for signing. A malformed secret disables admin access in any environment.
+
+Restart or redeploy after changing either setting, then open `/admin` and sign in again. Signed sessions last eight hours across instances and restarts. Changing either credential invalidates existing sessions. Signing out clears the cookie in the current browser.
 
 Use **Zone suggestions** to review the pins behind a suggestion, or choose **Start zone** under **Reports outside zones** to begin from any report. Adjust the area, choose which active reports to include, and publish the zone. **New zone** publishes an area directly. Dismissing a suggestion keeps its reports on the public map.
+
+For Supabase, apply the [zone publishing migration](supabase/migrations/20261223000400_publish_zone.sql) after the pin API migration and before deploying the app. It enables **New zone**, **Start zone**, and `POST /api/zones`. Automatic suggestions are available with the local data provider.
 
 ## Verification Commands
 
