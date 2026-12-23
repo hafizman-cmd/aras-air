@@ -4,10 +4,11 @@ import path from "path";
 import { getReportCategory } from "../categories";
 import { AUTO_CLEAR_VOTE_THRESHOLD } from "../constants";
 import { haversineMeters, isPointInZone } from "../geo";
+import { checkRateLimit } from "../guardrails/rate-limit";
 import { PIN_PHOTO_MIME_TYPE, sanitizePinPhoto } from "../media/pin-photo";
 import { buildSeedData } from "../seed";
 import { computeZoneSummary } from "../share";
-import { getEffectiveStatus } from "../time";
+import { getEffectiveStatus, isPinPhotoVisible } from "../time";
 import type {
   CreatePinInput,
   CreateZoneInput,
@@ -102,6 +103,7 @@ function persistState(state: LocalStoreState): void {
 function withNormalizedStatus(pin: HazardPin, nowMs: number = Date.now()): HazardPin {
   return {
     ...pin,
+    hasPhoto: Boolean(pin.photoDataUrl),
     photoDataUrl: undefined,
     photoBytes: undefined,
     status: getEffectiveStatus(pin, nowMs),
@@ -239,10 +241,11 @@ export class LocalRepository implements DataRepository {
       .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
   }
 
-  async getPinPhoto(id: string): Promise<string | null> {
+  async getPinPhoto(id: string | null, actorHash: string) {
+    const { retryAfterSec: retryAfter } = checkRateLimit("list_pins", actorHash);
+    if (retryAfter > 0 || !id) return { reference: null, retryAfter };
     const pin = this.getState().pins.find((item) => item.id === id);
-    if (!pin || (pin.status !== "active" && pin.status !== "cleared") || Date.parse(pin.expiresAt) <= Date.now()) return null;
-    return pin.photoDataUrl ?? null;
+    return { reference: pin && isPinPhotoVisible(pin, Date.now()) ? pin.photoDataUrl ?? null : null, retryAfter };
   }
 
   async listZoneSuggestions(): Promise<ZoneSuggestion[]> {

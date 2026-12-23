@@ -1,7 +1,8 @@
 import { z } from "zod";
-import { limitPinRequest } from "@/lib/guardrails/pin-rate-limit";
+import { hashClientIdentifier } from "@/lib/guardrails/rate-limit";
 import { PIN_PHOTO_MIME_TYPE, sanitizePinPhoto } from "@/lib/media/pin-photo";
 import { getRepository, usesSupabase } from "@/lib/repo";
+import { hashActor } from "@/lib/supabase/admin";
 import { downloadPinPhoto } from "@/lib/supabase/pin-photos";
 
 export const dynamic = "force-dynamic";
@@ -11,12 +12,18 @@ const noStore = { "Cache-Control": "private, no-store" };
 
 export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
   try {
-    const { rejection } = await limitPinRequest(request, "list_pins");
-    if (rejection) return rejection;
     const { id } = await context.params;
-    if (usesSupabase() && !z.string().uuid().safeParse(id).success) return missingPhoto();
+    const supabase = usesSupabase();
+    const pinId = supabase && !z.string().uuid().safeParse(id).success ? null : id;
+    const actorHash = supabase ? hashActor(request) : hashClientIdentifier(request);
+    const { reference, retryAfter } = await getRepository().getPinPhoto(pinId, actorHash);
+    if (retryAfter > 0) {
+      return Response.json(
+        { error: "RATE_LIMITED", message: `Too many requests. Try again in ${retryAfter}s.` },
+        { status: 429, headers: { ...noStore, "Retry-After": String(retryAfter) } }
+      );
+    }
 
-    const reference = await getRepository().getPinPhoto(id);
     if (!reference) return missingPhoto();
     const photo = reference.startsWith("data:")
       ? await sanitizePinPhoto(reference, { legacy: true })

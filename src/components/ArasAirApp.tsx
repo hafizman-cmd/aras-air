@@ -22,7 +22,7 @@ import {
 } from "@/lib/offline/db";
 import { flushPendingQueue, postCreatePin, queueCreatePin, queueVotePin, SubmissionError } from "@/lib/offline/sync-manager";
 import { buildPlainTextSummary, buildZoneShareUrl, computeZoneSummary } from "@/lib/share";
-import { getEffectiveStatus } from "@/lib/time";
+import { getEffectiveStatus, isPinPhotoVisible } from "@/lib/time";
 import type {
   CachedZoneSnapshot,
   CreatePinInput,
@@ -39,7 +39,7 @@ import { CorridorOfflineCard } from "./CorridorOfflineCard";
 import { EmergencyPanel } from "./EmergencyPanel";
 import { FirstVisitGuide } from "./FirstVisitGuide";
 import { OfflineBanner } from "./OfflineBanner";
-import { PinDetailPanel } from "./PinDetailPanel";
+import { PinDetailPanel, type FieldPhotoSource } from "./PinDetailPanel";
 import { PinList } from "./PinList";
 import { ReportComposer } from "./ReportComposer";
 import { TopBar } from "./TopBar";
@@ -80,6 +80,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
   const [activeTab, setActiveTab] = useState<SheetTab>("overview");
   const [pickingLocation, setPickingLocation] = useState(false);
   const [selectedPinId, setSelectedPinId] = useState<string | null>(null);
+  const [submittedPhoto, setSubmittedPhoto] = useState<(FieldPhotoSource & { pinId: string }) | null>(null);
 
   const [categoryFilter, setCategoryFilter] = useState<ReportCategory | "all">("all");
   const [statusFilter, setStatusFilter] = useState<PinStatus | "all">("all");
@@ -269,6 +270,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
             lat: q.lat,
             lng: q.lng,
             reporterLabel: (q.reporterLabel || "ANON").toUpperCase(),
+            hasPhoto: Boolean(q.photoDataUrl),
             photoDataUrl: q.photoDataUrl ?? null,
             photoBytes: q.photoBytes ?? null,
             ttlMinutes: q.ttlMinutes,
@@ -448,6 +450,16 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
     [pins, selectedPinId]
   );
 
+  const onlineDetailPinId = activeTab === "detail" && isOnline && selectedPin &&
+    selectedPin.hasPhoto !== false && isPinPhotoVisible(selectedPin, nowMs) ? selectedPin.id : undefined;
+  useEffect(() => {
+    setSubmittedPhoto((current) => current?.pinId === onlineDetailPinId ? current : null);
+  }, [onlineDetailPinId]);
+
+  const discardSubmittedPhoto = useCallback((pinId: string) => {
+    setSubmittedPhoto((current) => current?.pinId === pinId ? null : current);
+  }, []);
+
   const handleSelectPin = useCallback((pinId: string) => {
     setGuideOpen(null);
     setSelectedPinId(pinId);
@@ -557,6 +569,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
         lat: input.lat,
         lng: input.lng,
         reporterLabel: (input.reporterLabel || "ANON").toUpperCase(),
+        hasPhoto: Boolean(input.photoDataUrl),
         photoDataUrl: input.photoDataUrl ?? null,
         photoBytes: input.photoBytes ?? null,
         ttlMinutes: input.ttlMinutes,
@@ -575,6 +588,9 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
         pinMutationVersion.current += 1;
         setHasReportDraft(false);
         if (activeZoneRef.current === zone.slug && (pin.zoneSlug === null || pin.zoneSlug === zone.slug)) {
+          if (!pin.isPendingSync && pin.hasPhoto !== false && input.photoDataUrl && isPinPhotoVisible(pin, Date.now())) {
+            setSubmittedPhoto({ pinId: pin.id, url: input.photoDataUrl, bytes: input.photoBytes });
+          }
           setPins((prev) => [pin, ...prev.filter((item) => item.idempotencyKey !== pin.idempotencyKey)]);
           setSelectedPinId(pin.id);
           setActiveTab("detail");
@@ -886,6 +902,8 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
               pin={selectedPin}
               nowMs={nowMs}
               isOnline={isOnline}
+              photoPreview={submittedPhoto?.pinId === onlineDetailPinId ? submittedPhoto : null}
+              onPhotoSettled={discardSubmittedPhoto}
               votingAction={votingAction}
               onBack={() => setActiveTab(selectedPin.zoneSlug === null ? "nearby" : "feed")}
               onVote={(p, action) => void handleVote(p, action)}

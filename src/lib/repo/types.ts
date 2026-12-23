@@ -15,7 +15,7 @@ export interface DataRepository {
   createZone(input: CreateZoneInput): Promise<Zone>;
   getZonePayload(slug: string): Promise<ZonePayload | null>;
   listPins(zoneSlug?: string | null): Promise<HazardPin[]>;
-  getPinPhoto(id: string): Promise<string | null>;
+  getPinPhoto(id: string | null, actorHash: string): Promise<{ reference: string | null; retryAfter: number }>;
   listZoneSuggestions(): Promise<ZoneSuggestion[]>;
   publishZoneFromReports(input: CreateZoneInput, reportIds: string[]): Promise<{ zone: Zone; assignedCount: number }>;
   publishZoneSuggestion(id: string, input: CreateZoneInput, reportIds: string[]): Promise<{ zone: Zone; assignedCount: number }>;

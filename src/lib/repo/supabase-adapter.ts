@@ -54,6 +54,7 @@ interface PinRow {
   lat: number;
   lng: number;
   reporter_label: string;
+  has_photo: boolean;
   ttl_minutes: number;
   expires_at: string;
   status: HazardPin["status"];
@@ -78,7 +79,7 @@ interface VoteRow {
 const PIN_SELECT = [
   "id", "zone_id", "zone:zones(slug)", "mode", "category", "title", "street_name",
   "note", "detour_note", "depth_cm", "passability", "lat", "lng", "reporter_label",
-  "ttl_minutes", "expires_at", "status", "confirm_count",
+  "has_photo", "ttl_minutes", "expires_at", "status", "confirm_count",
   "cleared_count", "flag_count", "last_confirmed_at", "idempotency_key", "created_at", "updated_at",
 ].join(",");
 
@@ -116,6 +117,7 @@ function toPin(row: PinRow): HazardPin {
     lat: row.lat,
     lng: row.lng,
     reporterLabel: row.reporter_label,
+    hasPhoto: row.has_photo,
     ttlMinutes: row.ttl_minutes,
     expiresAt: row.expires_at,
     status: row.status,
@@ -226,11 +228,10 @@ export class SupabaseRepository implements DataRepository {
     return zone ? listVisiblePins(`eq.${zone.id}`) : [];
   }
 
-  async getPinPhoto(id: string): Promise<string | null> {
-    const [row] = await supabaseAdmin<{ photo_url: string | null }[]>("pins", {
-      query: { select: "photo_url", id: `eq.${id}`, status: "in.(active,cleared)", expires_at: "gt.now" },
+  async getPinPhoto(id: string | null, actorHash: string) {
+    return supabaseAdmin<{ reference: string | null; retryAfter: number }>("rpc/get_visible_pin_photo", {
+      body: { p_pin_id: id, p_actor_hash: actorHash },
     });
-    return row?.photo_url ?? null;
   }
 
   async listZoneSuggestions(): Promise<ZoneSuggestion[]> {

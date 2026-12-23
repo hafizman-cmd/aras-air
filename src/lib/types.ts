@@ -67,6 +67,8 @@ export interface HazardPin {
   lat: number;
   lng: number;
   reporterLabel: string;
+  /** Absent on older cached pin payloads. */
+  hasPhoto?: boolean;
   photoDataUrl?: string | null;
   photoBytes?: number | null;
   ttlMinutes: number;
