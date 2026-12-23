@@ -2,33 +2,28 @@
 
 import { useLanguage } from "@/components/LanguageProvider";
 import { Search } from "lucide-react";
-import { getCategoriesForMode, getReportPresentation } from "@/lib/categories";
+import { getReportPresentation } from "@/lib/categories";
 import { formatAgeShort, formatTtlBadge, getEffectiveStatus } from "@/lib/time";
-import type { FloodMode, HazardPin, PinCategory, PinStatus } from "@/lib/types";
+import { REPORT_CATEGORIES, type HazardPin, type PinStatus, type ReportCategory } from "@/lib/types";
 
 interface PinListProps {
-  mode?: FloodMode;
   pins: HazardPin[];
   selectedPinId: string | null;
-  categoryFilter: PinCategory | "all";
+  categoryFilter: ReportCategory | "all";
   statusFilter: PinStatus | "all";
   searchQuery: string;
   nowMs: number;
-  onCategoryFilterChange: (cat: PinCategory | "all") => void;
+  onCategoryFilterChange: (cat: ReportCategory | "all") => void;
   onStatusFilterChange: (status: PinStatus | "all") => void;
   onSearchQueryChange: (q: string) => void;
   onSelectPin: (pinId: string) => void;
 }
 
 export function PinList({
-  mode, pins, selectedPinId, categoryFilter, statusFilter, searchQuery, nowMs,
+  pins, selectedPinId, categoryFilter, statusFilter, searchQuery, nowMs,
   onCategoryFilterChange, onStatusFilterChange, onSearchQueryChange, onSelectPin,
 }: PinListProps) {
   const { language, t } = useLanguage();
-  const categories = mode ? getCategoriesForMode(mode) : [
-    ...getCategoriesForMode("flash"),
-    ...getCategoriesForMode("monsoon").filter((category) => category.id !== "cleared"),
-  ];
   return (
     <div className="panel-stack">
       <div className="report-search">
@@ -48,10 +43,10 @@ export function PinList({
         </label>
         <label>
           <span className="field-label">{t("Report type")}</span>
-          <select className="field" value={categoryFilter} onChange={(event) => onCategoryFilterChange(event.target.value as PinCategory | "all")}>
+          <select className="field" value={categoryFilter} onChange={(event) => onCategoryFilterChange(event.target.value as ReportCategory | "all")}>
             <option value="all">{t("All types")}</option>
-            {categories.map((category) => (
-              <option key={category.id} value={category.id}>{getReportPresentation(category.id, "active", language).label}</option>
+            {REPORT_CATEGORIES.map((category) => (
+              <option key={category} value={category}>{getReportPresentation(category, "active", language).label}</option>
             ))}
           </select>
         </label>

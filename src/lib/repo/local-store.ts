@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
+import { getReportCategory } from "../categories";
 import { AUTO_CLEAR_VOTE_THRESHOLD } from "../constants";
 import { haversineMeters, isPointInZone } from "../geo";
 import { PIN_PHOTO_MIME_TYPE, sanitizePinPhoto } from "../media/pin-photo";
@@ -12,6 +13,7 @@ import type {
   CreateZoneInput,
   HazardPin,
   PinVote,
+  ReportCategory,
   VotePinInput,
   Zone,
   ZonePayload,
@@ -35,7 +37,7 @@ interface LocalStoreState {
 const SUGGESTION_WINDOW_MS = 24 * 60 * 60 * 1000;
 const SUGGESTION_RADIUS_KM = 1;
 const SUGGESTION_MIN_CLIENTS = 3;
-const SUGGESTION_CATEGORIES = new Set(["flood_ankle", "flood_knee", "flood_deep", "road_closed", "road_cut_off", "boat_access", "supply_sos"]);
+const SUGGESTION_CATEGORIES = new Set<ReportCategory>(["flood_ankle", "flood_knee", "flood_deep", "road_closed", "boat_access", "supply_sos"]);
 
 const STORE_FILE = path.resolve(
   process.cwd(),
@@ -350,7 +352,7 @@ export class LocalRepository implements DataRepository {
 
     state.pins.unshift(pin);
     if (zone) zone.updatedAt = nowIso;
-    if (!zone && clientHash && SUGGESTION_CATEGORIES.has(pin.category)) {
+    if (!zone && clientHash && SUGGESTION_CATEGORIES.has(getReportCategory(pin.category))) {
       recordZoneSuggestion(state, pin, clientHash, nowMs);
     }
     persistState(state);

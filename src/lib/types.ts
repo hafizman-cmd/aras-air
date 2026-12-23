@@ -1,22 +1,23 @@
 export type FloodMode = "flash" | "monsoon";
 
-export type FlashCategory =
-  | "flood_ankle"
-  | "flood_knee"
-  | "flood_deep"
-  | "fallen_tree"
-  | "road_closed"
-  | "lorong_detour"
-  | "cleared";
+export const REPORT_CATEGORIES = [
+  "flood_ankle",
+  "flood_knee",
+  "flood_deep",
+  "road_closed",
+  "fallen_tree",
+  "boat_access",
+  "pps_update",
+  "supply_sos",
+  "lorong_detour",
+  "cleared",
+] as const;
 
-export type MonsoonCategory =
-  | "road_cut_off"
-  | "boat_access"
-  | "pps_update"
-  | "supply_sos"
-  | "cleared";
+// Existing pins and queued reports can still use road_cut_off.
+export const PIN_CATEGORIES = [...REPORT_CATEGORIES, "road_cut_off"] as const;
 
-export type PinCategory = FlashCategory | MonsoonCategory;
+export type ReportCategory = (typeof REPORT_CATEGORIES)[number];
+export type PinCategory = (typeof PIN_CATEGORIES)[number];
 
 export type PinStatus = "active" | "cleared" | "expired" | "hidden";
 

@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { Phone } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CLIENT_COOLDOWN_MS, MALAYSIA_EMERGENCY_CONTACTS, NEARBY_REPORT_RADIUS_KM } from "@/lib/constants";
-import { getReportPresentation } from "@/lib/categories";
+import { getReportCategory, getReportPresentation } from "@/lib/categories";
 import { haversineMeters, isPointInZone } from "@/lib/geo";
 import {
   clearOfflineCorridor,
@@ -28,8 +28,8 @@ import type {
   EmergencyContact,
   FloodMode,
   HazardPin,
-  PinCategory,
   PinStatus,
+  ReportCategory,
   VoteAction,
   Zone,
 } from "@/lib/types";
@@ -73,7 +73,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins }: ArasAirAp
   const [pickingLocation, setPickingLocation] = useState(false);
   const [selectedPinId, setSelectedPinId] = useState<string | null>(null);
 
-  const [categoryFilter, setCategoryFilter] = useState<PinCategory | "all">("all");
+  const [categoryFilter, setCategoryFilter] = useState<ReportCategory | "all">("all");
   const [statusFilter, setStatusFilter] = useState<PinStatus | "all">("all");
   const [searchQuery, setSearchQuery] = useState("");
 
@@ -365,7 +365,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins }: ArasAirAp
     return [...zonePins, ...nearbyPins].filter((pin) => {
       const effectiveStatus = getEffectiveStatus(pin, nowMs);
       if (statusFilter !== "all" && effectiveStatus !== statusFilter) return false;
-      if (categoryFilter !== "all" && pin.category !== categoryFilter) return false;
+      if (categoryFilter !== "all" && getReportCategory(pin.category) !== categoryFilter) return false;
       if (q) {
         const hay = `${pin.streetName} ${pin.title} ${pin.note} ${pin.detourNote}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -750,7 +750,6 @@ export function ArasAirApp({ initialZone, initialZones, initialPins }: ArasAirAp
           {activeTab === "nearby" && <p className="report-meta mb-2">{t("Reports outside a zone within {0} km of the map centre. Move the map to see a different area.", NEARBY_REPORT_RADIUS_KM)}</p>}
           {(activeTab === "feed" || activeTab === "nearby") && (
             <PinList
-              mode={activeTab === "feed" && zonePins.every((pin) => pin.mode === zone.mode) ? zone.mode : undefined}
               pins={filteredPins.filter((pin) => activeTab === "nearby" ? pin.zoneSlug === null : pin.zoneSlug === zone.slug)}
               selectedPinId={selectedPinId}
               categoryFilter={categoryFilter}

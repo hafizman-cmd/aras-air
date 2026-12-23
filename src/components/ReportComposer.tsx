@@ -5,8 +5,8 @@ import { translateFeedback, translateLabel } from "@/lib/language";
 import { Camera, Crosshair, Trash2, AlertTriangle } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  getCategoriesForMode,
   getCategoryMeta,
+  getReportCategory,
   getReportPresentation,
   MODE_TTL_OPTIONS,
   PASSABILITY_LABELS,
@@ -16,7 +16,7 @@ import { haversineMeters, isPointInZone } from "@/lib/geo";
 import { compressPhotoClient, type CompressedPhoto } from "@/lib/media/compress";
 import { formatBytesCompact } from "@/lib/offline/corridor-cache";
 import { getEffectiveStatus } from "@/lib/time";
-import type { CreatePinInput, FloodMode, HazardPin, Passability, PinCategory, Zone } from "@/lib/types";
+import { REPORT_CATEGORIES, type CreatePinInput, type FloodMode, type HazardPin, type Passability, type ReportCategory, type Zone } from "@/lib/types";
 
 interface ReportComposerProps {
   zone: Zone;
@@ -50,10 +50,9 @@ export function ReportComposer({
   const outsideAllZones = !!confirmedCoords && !insideZone && matchingZones.length === 0;
   const [outsideMode, setOutsideMode] = useState<FloodMode | null>(null);
   const mode = outsideAllZones ? outsideMode ?? zone.mode : zone.mode;
-  const modeCategories = useMemo(() => getCategoriesForMode(mode), [mode]);
   const ttlOptions = MODE_TTL_OPTIONS[mode];
 
-  const [category, setCategory] = useState<PinCategory>(modeCategories[0].id);
+  const [category, setCategory] = useState<ReportCategory>(REPORT_CATEGORIES[0]);
   const [editedStreetName, setEditedStreetName] = useState<string | null>(null);
   const [locationLookup, setLocationLookup] = useState<{
     coords: NonNullable<ReportComposerProps["confirmedCoords"]>;
@@ -62,13 +61,9 @@ export function ReportComposer({
   const [title, setTitle] = useState("");
   const [detourNote, setDetourNote] = useState("");
   const [note, setNote] = useState("");
-  const [depthCm, setDepthCm] = useState<string>(
-    modeCategories[0].defaultDepthCm !== null ? String(modeCategories[0].defaultDepthCm) : ""
-  );
-  const [passability, setPassability] = useState<Passability>(
-    modeCategories[0].defaultPassability
-  );
-  const [ttlMinutes, setTtlMinutes] = useState<number>(modeCategories[0].defaultTtlMinutes);
+  const [depthCm, setDepthCm] = useState("");
+  const [passability, setPassability] = useState<Passability | "">("");
+  const [ttlMinutes, setTtlMinutes] = useState<number | null>(null);
   const [reporterLabel, setReporterLabel] = useState("ANON");
   const [compressedPhoto, setCompressedPhoto] = useState<CompressedPhoto | null>(null);
   const [compressing, setCompressing] = useState(false);
@@ -78,8 +73,8 @@ export function ReportComposer({
 
   const currentLookup = locationLookup?.coords === confirmedCoords ? locationLookup : null;
   const streetName = editedStreetName ?? currentLookup?.name ?? "";
-  const categoryMatchesMode = modeCategories.some((option) => option.id === category);
-  const expiry = ttlOptions.some((option) => option.minutes === ttlMinutes) ? ttlMinutes : ttlOptions[0].minutes;
+  const preferredExpiry = ttlMinutes ?? getCategoryMeta(category).defaultTtlMinutes;
+  const expiry = ttlOptions.some((option) => option.minutes === preferredExpiry) ? preferredExpiry : ttlOptions[0].minutes;
   const canSubmitLocation = insideZone || outsideAllZones;
   const destination = insideZone ? zone.slug : null;
 
@@ -110,26 +105,11 @@ export function ReportComposer({
     return () => controller.abort();
   }, [confirmedCoords]);
 
-  const handleSelectCategory = (nextCat: PinCategory) => {
-    const meta = getCategoryMeta(nextCat);
-    const previous = getCategoryMeta(category);
-    setCategory(nextCat);
-    if (categoryMatchesMode || passability === previous.defaultPassability) setPassability(meta.defaultPassability);
-    if (categoryMatchesMode || depthCm === String(previous.defaultDepthCm ?? "")) {
-      setDepthCm(String(meta.defaultDepthCm ?? ""));
-    }
-    if (ttlOptions.some((o) => o.minutes === meta.defaultTtlMinutes)) {
-      setTtlMinutes(meta.defaultTtlMinutes);
-    } else {
-      setTtlMinutes(ttlOptions[0].minutes);
-    }
-  };
-
   // Detect nearby duplicate pin warning inside DUPLICATE_RADIUS_METERS.
   const nearbyDuplicate = useMemo(() => {
     if (!confirmedCoords) return;
     return existingPins.find((p) => {
-      if (!canSubmitLocation || p.zoneSlug !== destination || p.category !== category) return false;
+      if (!canSubmitLocation || p.zoneSlug !== destination || getReportCategory(p.category) !== category) return false;
       if (getEffectiveStatus(p) !== "active") return false;
       return haversineMeters(confirmedCoords.lat, confirmedCoords.lng, p.lat, p.lng) <= DUPLICATE_RADIUS_METERS;
     });
@@ -155,7 +135,7 @@ export function ReportComposer({
     e.preventDefault();
     setError(null);
 
-    if (!confirmedCoords || !canSubmitLocation || !categoryMatchesMode || isSubmitting || compressing) return;
+    if (!confirmedCoords || !canSubmitLocation || isSubmitting || compressing) return;
     if (cooldownRemainingSec > 0) {
       setError(`Spam cooldown active. Wait ${cooldownRemainingSec}s before posting again.`);
       return;
@@ -184,7 +164,7 @@ export function ReportComposer({
       note: note.trim(),
       detourNote: detourNote.trim(),
       depthCm: parsedDepth,
-      passability,
+      passability: passability || null,
       lat: confirmedCoords.lat,
       lng: confirmedCoords.lng,
       reporterLabel: reporterLabel.trim().toUpperCase().slice(0, 24) || "ANON",
@@ -254,10 +234,12 @@ export function ReportComposer({
 
       <label>
         <span className="field-label">{t("Report type")}</span>
-        <select className="field" required value={categoryMatchesMode ? category : ""} onChange={(e) => handleSelectCategory(e.target.value as PinCategory)}>
-          {!categoryMatchesMode && <option value="" disabled>{t("Choose a report type")}</option>}
-          {modeCategories.map((cat) => (
-            <option key={cat.id} value={cat.id}>{getReportPresentation(cat.id, "active", language).label}</option>
+        <select className="field" required value={category} onChange={(event) => {
+          setCategory(event.target.value as ReportCategory);
+          setTtlMinutes(null);
+        }}>
+          {REPORT_CATEGORIES.map((category) => (
+            <option key={category} value={category}>{getReportPresentation(category, "active", language).label}</option>
           ))}
         </select>
       </label>
@@ -285,11 +267,12 @@ export function ReportComposer({
       <div className="grid grid-cols-3 gap-2">
         <label>
           <span className="field-label">{t("Depth (cm)")}</span>
-          <input className="field tabular-nums" type="number" min={0} max={600} value={depthCm} onChange={(e) => setDepthCm(e.target.value)} />
+          <input className="field tabular-nums" type="number" min={0} max={600} value={depthCm} onChange={(e) => setDepthCm(e.target.value)} placeholder={t("Optional")} />
         </label>
         <label className="col-span-2">
           <span className="field-label">{t("Road access")}</span>
-          <select className="field" value={passability} onChange={(e) => setPassability(e.target.value as Passability)}>
+          <select className="field" value={passability} onChange={(e) => setPassability(e.target.value as Passability | "")}>
+            <option value="">{t("Optional")}</option>
             {Object.entries(PASSABILITY_LABELS).map(([value, label]) => <option key={value} value={value}>{translateLabel(language, label)}</option>)}
           </select>
         </label>
@@ -348,7 +331,7 @@ export function ReportComposer({
         type="submit"
         className="action action-primary"
         aria-describedby={confirmedCoords && hasZones && !insideZone ? "report-zone-warning" : undefined}
-        disabled={!canSubmitLocation || !categoryMatchesMode || isSubmitting || compressing || cooldownRemainingSec > 0}
+        disabled={!canSubmitLocation || isSubmitting || compressing || cooldownRemainingSec > 0}
       >
         {isSubmitting ? t("Saving report…") : cooldownRemainingSec > 0 ? t("Try again in {0}s", cooldownRemainingSec) : hasZones && outsideAllZones ? t("Submit outside a zone") : t("Submit report")}
       </button>

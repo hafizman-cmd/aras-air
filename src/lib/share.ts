@@ -1,4 +1,4 @@
-import { getCategoryMeta, getReportPresentation, MODE_LABELS } from "./categories";
+import { getCategoryMeta, getReportCategory, getReportPresentation, MODE_LABELS } from "./categories";
 import { SAFETY_DISCLAIMER_SHORT } from "./constants";
 import { translate, type Language } from "./language";
 import { formatMytStamp, getEffectiveStatus } from "./time";
@@ -25,7 +25,8 @@ export function computeZoneSummary(pins: HazardPin[], nowMs: number = Date.now()
     active += 1;
     const meta = getCategoryMeta(pin.category);
     if (meta.isHazard) hazard += 1;
-    byCategory[pin.category] = (byCategory[pin.category] || 0) + 1;
+    const category = getReportCategory(pin.category);
+    byCategory[category] = (byCategory[category] || 0) + 1;
   }
 
   return {

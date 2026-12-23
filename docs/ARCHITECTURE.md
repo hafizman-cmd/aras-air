@@ -1,6 +1,8 @@
 # Aras Air - Architecture & Schema Overview
 
-Aras Air is a mobile-first Progressive Web App (PWA) for Malaysia designed as a zero-login civic flood dispatch board. It supports Flash mode (urban flash floods and *lorong* detours, 2-4h TTL) and Monsoon mode (East Coast regional cut-offs, boat access, PPS, and SOS needs, 12-24h TTL) inside one unified data model and map interface.
+Aras Air is a mobile-first Progressive Web App (PWA) for Malaysia designed as a zero-login civic flood dispatch board. Flash (2–4h TTL) and Monsoon (12–24h TTL) zones share the same report types. Water depth and road access are optional in both modes.
+
+New road closure reports use the existing `road_closed` category. Supabase and the API also accept `road_cut_off` for existing pins and queued submissions. Both values use the same label, filter, and summary count.
 
 ## Folder Structure
 
