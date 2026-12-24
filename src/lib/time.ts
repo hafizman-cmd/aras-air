@@ -3,6 +3,10 @@ import { translate, type Language } from "./language";
 
 const MYT_OFFSET_MS = 8 * 60 * 60 * 1000;
 
+export function isActivePublicPin(pin: HazardPin, nowMs: number): boolean {
+  return pin.status === "active" && Date.parse(pin.expiresAt) > nowMs;
+}
+
 export function isPinPhotoVisible(pin: HazardPin, nowMs: number): boolean {
   return (pin.status === "active" || pin.status === "cleared") && Date.parse(pin.expiresAt) > nowMs;
 }

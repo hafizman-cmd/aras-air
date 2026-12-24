@@ -139,16 +139,26 @@ async function findPinByKey(key: string) {
 }
 
 async function listVisiblePins(zoneFilter?: string): Promise<HazardPin[]> {
-  const rows = await supabaseAdmin<PinRow[]>("pins", {
-    query: {
-      select: PIN_SELECT,
-      status: "eq.active",
-      expires_at: "gt.now",
-      order: "updated_at.desc,id.asc",
-      ...(zoneFilter && { zone_id: zoneFilter }),
-    },
-  });
-  return rows.map(toPin);
+  const query = {
+    select: PIN_SELECT,
+    status: "eq.active",
+    expires_at: "gt.now",
+    order: "updated_at.desc,id.asc",
+  };
+  if (zoneFilter) {
+    const rows = await supabaseAdmin<PinRow[]>("pins", { query: { ...query, zone_id: zoneFilter } });
+    return rows.map(toPin);
+  }
+
+  const pageSize = 500;
+  const pins = new Map<string, HazardPin>();
+  for (let offset = 0; ; offset += pageSize) {
+    const rows = await supabaseAdmin<PinRow[]>("pins", {
+      query: { ...query, limit: String(pageSize), offset: String(offset) },
+    });
+    for (const row of rows) pins.set(row.id, toPin(row));
+    if (rows.length < pageSize) return [...pins.values()];
+  }
 }
 
 export class SupabaseRepository implements DataRepository {

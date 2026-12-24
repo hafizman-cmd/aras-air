@@ -7,10 +7,14 @@ import { Crosshair, LocateFixed, Minus, Plus, RotateCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { getReportPresentation } from "@/lib/categories";
 import { OFFLINE_TILES_ENABLED, TILE_ATTRIBUTION, TILE_URL_TEMPLATE } from "@/lib/constants";
-import { getEffectiveStatus } from "@/lib/time";
+import { isPointInZone } from "@/lib/geo";
+import { getEffectiveStatus, getRemainingMs } from "@/lib/time";
 import type { HazardPin, Zone } from "@/lib/types";
 
 type MapView = { lat: number; lng: number; zoom: number };
+const MALAYSIA_BOUNDS: L.LatLngBoundsLiteral = [[0.8, 99.4], [7.6, 119.5]];
+const CLUSTER_MAX_ZOOM = 13;
+const STREET_ZOOM = 16;
 
 interface FloodMapProps {
   zone: Zone;
@@ -23,15 +27,14 @@ interface FloodMapProps {
   onPickLocation: (coords: { lat: number; lng: number }) => void;
   onMapCenterChange?: (coords: MapView) => void;
   onLocate?: (view: MapView) => void;
-  locatedView?: MapView;
-  overviewZones?: readonly Zone[];
-  onOpenZone?: (slug: string) => void;
+  fitPublicView?: boolean;
+  focusPins?: readonly HazardPin[];
   priorityPinId?: string;
   coveragePreviewKm?: number;
-  reportZone?: Zone;
+  reportZones?: readonly Zone[];
 }
 
-function buildPinIcon(pin: HazardPin, selected: boolean, priority: boolean, nowMs: number, language: Language): L.DivIcon {
+function buildPinIcon(pin: HazardPin, selected: boolean, priority: boolean, nowMs: number, language: Language, compact: boolean): L.DivIcon {
   const status = getEffectiveStatus(pin, nowMs);
   const { label, tone } = getReportPresentation(pin.category, status, language);
   const depth = status === "active" && pin.depthCm ? ` · ${pin.depthCm} cm` : "";
@@ -43,6 +46,8 @@ function buildPinIcon(pin: HazardPin, selected: boolean, priority: boolean, nowM
   caption.dataset.selected = String(selected);
   caption.dataset.priority = String(priority);
   caption.dataset.pending = String(!!pin.isPendingSync);
+  caption.dataset.compact = String(compact);
+  if (compact) caption.textContent = "";
 
   return L.divIcon({
     html: caption,
@@ -78,12 +83,11 @@ export default function FloodMap({
   onPickLocation,
   onMapCenterChange,
   onLocate,
-  locatedView,
-  overviewZones,
-  onOpenZone,
+  fitPublicView = false,
+  focusPins,
   priorityPinId,
   coveragePreviewKm,
-  reportZone,
+  reportZones,
 }: FloodMapProps) {
   const { language, t } = useLanguage();
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -92,8 +96,9 @@ export default function FloodMap({
   const markersLayerRef = useRef<L.LayerGroup | null>(null);
   const pickedMarkerRef = useRef<L.Marker | null>(null);
   const coverageCircleRef = useRef<L.Circle | null>(null);
-  const currentZoneSlugRef = useRef<string>(zone.slug);
+  const framedZoneSlugRef = useRef<string | null>(null);
   const pickModeRef = useRef<boolean>(pickLocationMode);
+  const pickedCoordsRef = useRef(pickedCoords);
   const onPickLocationRef = useRef(onPickLocation);
   const onSelectPinRef = useRef(onSelectPin);
   const onMapCenterChangeRef = useRef(onMapCenterChange);
@@ -102,6 +107,7 @@ export default function FloodMap({
   const [locateMessage, setLocateMessage] = useState<Message | null>(null);
 
   pickModeRef.current = pickLocationMode;
+  pickedCoordsRef.current = pickedCoords;
   onPickLocationRef.current = onPickLocation;
   onSelectPinRef.current = onSelectPin;
   onMapCenterChangeRef.current = onMapCenterChange;
@@ -118,6 +124,7 @@ export default function FloodMap({
       attributionControl: true,
       maxZoom: 19,
       minZoom: 4,
+      zoomSnap: fitPublicView ? 0.25 : 1,
     });
     map.attributionControl.setPrefix(false);
 
@@ -162,6 +169,9 @@ export default function FloodMap({
           lat: Number(lat.toFixed(6)),
           lng: Number(lng.toFixed(6)),
         });
+        if (fitPublicView && map.getZoom() < CLUSTER_MAX_ZOOM) {
+          map.setView([lat, lng], CLUSTER_MAX_ZOOM, { animate: false });
+        }
       }
     };
 
@@ -181,6 +191,7 @@ export default function FloodMap({
     mapRef.current = map;
     tileLayerRef.current = tileLayer;
     markersLayerRef.current = layerGroup;
+    handleMoveEnd();
 
     // Keep the geographic center as the mobile sheet changes height.
     const observer = typeof ResizeObserver === "function"
@@ -200,57 +211,51 @@ export default function FloodMap({
       markersLayerRef.current = null;
       pickedMarkerRef.current = null;
       coverageCircleRef.current = null;
+      framedZoneSlugRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Re-center map when switching zones.
+  // Frame each view once. Updates to report data must not move the camera.
   useEffect(() => {
     const map = mapRef.current;
-    if (!map) return;
-    if (currentZoneSlugRef.current !== zone.slug) {
-      currentZoneSlugRef.current = zone.slug;
-      map.setView(
-        locatedView ? [locatedView.lat, locatedView.lng] : [zone.centerLat, zone.centerLng],
-        locatedView?.zoom ?? zone.defaultZoom,
-        { animate: false }
-      );
+    if (!map || framedZoneSlugRef.current === zone.slug) return;
+    const animate = framedZoneSlugRef.current !== null && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    framedZoneSlugRef.current = zone.slug;
+    if (!fitPublicView) {
+      map.setView([zone.centerLat, zone.centerLng], zone.defaultZoom, { animate: false });
+      return;
     }
-  }, [zone.slug, zone.centerLat, zone.centerLng, zone.defaultZoom, locatedView]);
 
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !overviewZones?.length || !onOpenZone) return;
-    const layer = L.layerGroup().addTo(map);
-    for (const candidate of overviewZones) {
-      const label = translate(language, "Open zone: {0}", candidate.name);
-      const caption = document.createElement("span");
-      caption.className = "map-zone-caption";
-      caption.textContent = candidate.name;
-      const marker = L.marker([candidate.centerLat, candidate.centerLng], {
-        icon: L.divIcon({ html: caption, className: "map-zone-icon", iconSize: [16, 16] }),
-        title: label,
-        keyboard: true,
-        zIndexOffset: -200,
-      }).addTo(layer);
-      marker.getElement()?.setAttribute("aria-label", label);
-      marker.on("click", () => onOpenZone(candidate.slug));
+    map.invalidateSize({ animate: false });
+    const options = { padding: L.point(42, 42), maxZoom: STREET_ZOOM, animate };
+    if (!zone.slug) {
+      map.fitBounds(MALAYSIA_BOUNDS, { ...options, padding: L.point(20, 20) });
+      return;
     }
-    return () => { layer.remove(); };
-  }, [overviewZones, onOpenZone, language]);
+    const now = Date.now();
+    const locations = focusPins?.filter((pin) => pin.status !== "hidden" && getRemainingMs(pin.expiresAt, now) > 0)
+      .map((pin): L.LatLngTuple => [pin.lat, pin.lng]) ?? [];
+    if (locations.length) {
+      map.fitBounds(L.latLngBounds(locations), options);
+    } else if (zone.corridorRadiusKm > 0) {
+      map.fitBounds(L.latLng(zone.centerLat, zone.centerLng).toBounds(zone.corridorRadiusKm * 2000), options);
+    } else {
+      map.setView([zone.centerLat, zone.centerLng], zone.defaultZoom, { animate });
+    }
+  }, [fitPublicView, focusPins, zone]);
 
   // Place readable severity labels at each reported location.
   useEffect(() => {
+    const map = mapRef.current;
     const layer = markersLayerRef.current;
-    if (!layer) return;
-    layer.clearLayers();
-
-    for (const pin of pins) {
+    if (!map || !layer) return;
+    const addPin = (pin: HazardPin, compact: boolean) => {
       const isSelected = pin.id === selectedPinId;
       const isPriority = pin.id === priorityPinId;
       const { label, tone } = getReportPresentation(pin.category, getEffectiveStatus(pin, nowMs), language);
       const marker = L.marker([pin.lat, pin.lng], {
-        icon: buildPinIcon(pin, isSelected, isPriority, nowMs, language),
+        icon: buildPinIcon(pin, isSelected, isPriority, nowMs, language, compact),
         zIndexOffset: isSelected || isPriority ? 600 : tone === "danger" ? 300 : 100,
         keyboard: true,
         title: `${label}: ${pin.streetName}`,
@@ -261,27 +266,77 @@ export default function FloodMap({
             lat: Number(pin.lat.toFixed(6)),
             lng: Number(pin.lng.toFixed(6)),
           });
+          if (fitPublicView && map.getZoom() < CLUSTER_MAX_ZOOM) {
+            map.setView([pin.lat, pin.lng], CLUSTER_MAX_ZOOM, { animate: false });
+          }
           return;
         }
         onSelectPinRef.current?.(pin.id);
       });
       marker.addTo(layer);
       marker.getElement()?.setAttribute("aria-label", `${label}, ${pin.streetName}`);
-    }
-  }, [pins, selectedPinId, priorityPinId, nowMs, language]);
+    };
 
-  const selectedPin = pins.find((pin) => pin.id === selectedPinId);
+    const renderMarkers = () => {
+      layer.clearLayers();
+      const zoom = map.getZoom();
+      if (!fitPublicView || zoom >= CLUSTER_MAX_ZOOM) {
+        for (const pin of pins) addPin(pin, false);
+        return;
+      }
+
+      // Group markers in fixed pixel cells so dragging the map does not regroup the reports.
+      const groups = new Map<string, HazardPin[]>();
+      for (const pin of pins) {
+        const point = map.project([pin.lat, pin.lng], zoom);
+        const key = `${Math.floor(point.x / 44)}:${Math.floor(point.y / 44)}`;
+        const group = groups.get(key);
+        if (group) group.push(pin);
+        else groups.set(key, [pin]);
+      }
+      for (const group of groups.values()) {
+        if (group.length === 1) {
+          addPin(group[0], true);
+          continue;
+        }
+        const bounds = L.latLngBounds(group.map((pin) => [pin.lat, pin.lng]));
+        const label = translate(language, "Zoom to {0} reports", group.length);
+        const count = document.createElement("span");
+        count.textContent = String(group.length);
+        const marker = L.marker(bounds.getCenter(), {
+          icon: L.divIcon({ className: "map-report-cluster", html: count, iconSize: [36, 36] }),
+          title: label,
+          zIndexOffset: 400,
+        }).addTo(layer);
+        marker.getElement()?.setAttribute("aria-label", label);
+        marker.on("click", () => {
+          const animate = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+          map.fitBounds(bounds, { padding: [44, 44], maxZoom: CLUSTER_MAX_ZOOM, animate });
+        });
+      }
+    };
+    renderMarkers();
+    map.on("zoomend", renderMarkers);
+    return () => { map.off("zoomend", renderMarkers); };
+  }, [pins, selectedPinId, priorityPinId, nowMs, language, fitPublicView]);
+
+  const selectedPin = selectedPinId ? pins.find((pin) => pin.id === selectedPinId) : undefined;
   const selectedLat = selectedPin?.lat;
   const selectedLng = selectedPin?.lng;
 
-  // Pan when a report is selected, independently of marker list refreshes.
+  // Wait for the report panel to resize the map before centering the pin.
   useEffect(() => {
     const map = mapRef.current;
     if (!map || pickModeRef.current || selectedLat === undefined || selectedLng === undefined) return;
-    const position: L.LatLngTuple = [selectedLat, selectedLng];
-    if (!map.getBounds().contains(position)) {
-      map.panTo(position, { animate: false });
-    }
+    const frame = window.requestAnimationFrame(() => {
+      map.invalidateSize({ animate: false });
+      const position: L.LatLngTuple = [selectedLat, selectedLng];
+      const zoom = Math.max(map.getZoom(), STREET_ZOOM);
+      const animate = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (animate) map.flyTo(position, zoom, { duration: 0.45 });
+      else map.setView(position, zoom, { animate: false });
+    });
+    return () => window.cancelAnimationFrame(frame);
   }, [selectedPinId, selectedLat, selectedLng]);
 
   // Show crosshair marker when composer is picking coordinates.
@@ -306,9 +361,31 @@ export default function FloodMap({
   }, [pickLocationMode, pickedCoords]);
 
   const isCoveragePreview = coveragePreviewKm !== undefined;
-  const coverageLat = isCoveragePreview ? pickedCoords?.lat : reportZone?.centerLat;
-  const coverageLng = isCoveragePreview ? pickedCoords?.lng : reportZone?.centerLng;
-  const coverageKm = coveragePreviewKm ?? reportZone?.corridorRadiusKm;
+  const coverageLat = pickedCoords?.lat;
+  const coverageLng = pickedCoords?.lng;
+  const coverageKm = coveragePreviewKm;
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !pickLocationMode || !reportZones?.length) return;
+    const layer = L.layerGroup().addTo(map);
+    for (const zone of reportZones) {
+      const circle = L.circle([zone.centerLat, zone.centerLng], {
+        radius: zone.corridorRadiusKm * 1000,
+        color: "#165b55",
+        fillColor: "#278576",
+        fillOpacity: 0.22,
+        weight: 2,
+        interactive: false,
+      }).addTo(layer);
+      const picked = pickedCoordsRef.current;
+      if (reportZones.length === 1 && picked && isPointInZone(picked, zone) &&
+        !map.getBounds().contains(circle.getBounds())) {
+        map.fitBounds(circle.getBounds(), { padding: [30, 30], maxZoom: STREET_ZOOM, animate: false });
+      }
+    }
+    return () => { layer.remove(); };
+  }, [pickLocationMode, reportZones]);
 
   useEffect(() => {
     const map = mapRef.current;

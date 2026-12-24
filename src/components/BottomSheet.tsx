@@ -15,7 +15,7 @@ interface BottomSheetProps {
   expanded: boolean;
   activeTab: SheetTab;
   hasActiveZone: boolean;
-  isCountryOverview: boolean;
+  canBrowseNearby: boolean;
   summary: ZoneSummaryCounts;
   topHazard: HazardPin | undefined;
   pickingLocation: boolean;
@@ -45,7 +45,7 @@ export function BottomSheet({
   expanded,
   activeTab,
   hasActiveZone,
-  isCountryOverview,
+  canBrowseNearby,
   summary,
   topHazard,
   pickingLocation,
@@ -65,7 +65,7 @@ export function BottomSheet({
   const titleRef = useRef<HTMLHeadingElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const showPeek = !expanded || pickingLocation;
-  const overviewTitle = hasActiveZone ? PANEL_TITLES.overview : isCountryOverview ? "Malaysia overview" : PANEL_TITLES.nearby;
+  const overviewTitle = hasActiveZone ? PANEL_TITLES.overview : "All reports";
   const panelTitle = t(pickingLocation ? "Set report location" : showPeek || activeTab === "overview" ? overviewTitle : PANEL_TITLES[activeTab]);
   const priority = topHazard && getReportPresentation(topHazard.category, "active", language);
 
@@ -118,38 +118,32 @@ export function BottomSheet({
         </div>
       )}
       <div className="sheet-peek" hidden={pickingLocation || activeTab !== "overview"}>
-        {isCountryOverview ? (
-          <p className="priority-empty">{t("Choose a zone or zoom in for local reports.")}</p>
+        <dl className="status-grid">
+          <div><dt>{t("Active")}</dt><dd>{summary.active}</dd></div>
+          <div data-tone="danger"><dt>{t("High risk")}</dt><dd>{summary.hazard}</dd></div>
+          <div data-tone="clear"><dt>{t("Cleared")}</dt><dd>{summary.cleared}</dd></div>
+          <div data-tone="expired"><dt>{t("Expired")}</dt><dd>{summary.expired}</dd></div>
+        </dl>
+        {topHazard && priority ? (
+          <button type="button" className="priority-report" data-tone={priority.tone} onClick={() => onSelectPin(topHazard.id)}>
+            <span className="priority-copy">
+              <span className="priority-label"><span className="severity-dot" data-tone={priority.tone} />{priority.label}{topHazard.depthCm ? ` · ${topHazard.depthCm} cm` : ""}</span>
+              <strong>{topHazard.streetName}</strong>
+            </span>
+            <ArrowRight size={17} aria-hidden="true" />
+          </button>
         ) : (
-          <>
-            <dl className="status-grid">
-              <div><dt>{t("Active")}</dt><dd>{summary.active}</dd></div>
-              <div data-tone="danger"><dt>{t("High risk")}</dt><dd>{summary.hazard}</dd></div>
-              <div data-tone="clear"><dt>{t("Cleared")}</dt><dd>{summary.cleared}</dd></div>
-              <div data-tone="expired"><dt>{t("Expired")}</dt><dd>{summary.expired}</dd></div>
-            </dl>
-            {topHazard && priority ? (
-              <button type="button" className="priority-report" data-tone={priority.tone} onClick={() => onSelectPin(topHazard.id)}>
-                <span className="priority-copy">
-                  <span className="priority-label"><span className="severity-dot" data-tone={priority.tone} />{priority.label}{topHazard.depthCm ? ` · ${topHazard.depthCm} cm` : ""}</span>
-                  <strong>{topHazard.streetName}</strong>
-                </span>
-                <ArrowRight size={17} aria-hidden="true" />
-              </button>
-            ) : (
-              <p className="priority-empty">{hasActiveZone ? t("No active hazards reported in this zone.") : t("No active hazards reported nearby.")}</p>
-            )}
-          </>
+          <p className="priority-empty">{t(hasActiveZone ? "No active hazards reported in this zone." : "No active hazards reported.")}</p>
         )}
       </div>
       <div id="dispatch-panel" ref={contentRef} className="sheet-content aras-scroll" hidden={pickingLocation}>
         {activeTab === "overview" && (
           <div className="overview-feed">
-            {hasActiveZone && <button type="button" className="action" onClick={onOpenFeed}>
+            <button type="button" className="action" onClick={onOpenFeed}>
               <List size={17} aria-hidden="true" /> {t("Browse reports")} <span className="report-total">{summary.total}</span>
               <ArrowRight size={16} aria-hidden="true" className="feed-arrow" />
-            </button>}
-            {!isCountryOverview && <button type="button" className="action" onClick={onOpenNearby}>
+            </button>
+            {canBrowseNearby && <button type="button" className="action" onClick={onOpenNearby}>
               <Crosshair size={17} aria-hidden="true" /> {t("Nearby reports")}
               <ArrowRight size={17} aria-hidden="true" className="feed-arrow" />
             </button>}

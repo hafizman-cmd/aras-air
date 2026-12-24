@@ -303,20 +303,17 @@ button:disabled { cursor: default; opacity: .55; }
 .map-status:empty { display: none; }
 .map-retry { pointer-events: auto; }
 
-.map-zone-icon { background: var(--accent); border: 2px solid white; border-radius: 50%; }
-.map-zone-caption {
-  position: absolute;
-  left: 16px;
-  top: 50%;
-  transform: translateY(-50%);
-  padding: 3px 6px;
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  background: var(--surface);
-  color: var(--accent);
-  font: 670 12px/1.2 ui-sans-serif, system-ui, sans-serif;
-  white-space: nowrap;
+.map-report-cluster {
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: var(--accent);
+  color: white;
+  box-shadow: 0 1px 4px #14171a55;
+  font: 750 12px/1 ui-sans-serif, system-ui, sans-serif;
 }
+.map-report-cluster:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 
 .map-legend {
   position: absolute;
@@ -399,6 +396,18 @@ button:disabled { cursor: default; opacity: .55; }
 .map-pin-caption[data-priority="true"] { background: var(--tone); color: white; }
 .map-pin-caption[data-selected="true"], .aras-pin-icon:focus-visible .map-pin-caption { outline: 2px solid var(--ink); outline-offset: 2px; }
 .map-pin-caption[data-pending="true"], .map-pin-caption[data-tone="expired"] { border-style: dashed; }
+.map-pin-caption[data-compact="true"] {
+  bottom: 1px;
+  width: 14px;
+  height: 14px;
+  min-height: 0;
+  padding: 0;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: var(--tone);
+  box-shadow: 0 1px 3px #14171a66;
+}
+.map-pin-caption[data-compact="true"]::before, .map-pin-caption[data-compact="true"]::after { display: none; }
 
 .dispatch-sheet {
   position: relative;
@@ -693,6 +702,7 @@ button:disabled { cursor: default; opacity: .55; }
   .map-legend { left: max(11px, env(safe-area-inset-left)); padding: 7px 8px; gap: 5px 9px; max-width: calc(100% - 96px); bottom: 25px; }
   .emergency-action { right: max(11px, env(safe-area-inset-right)); bottom: 25px; min-width: 66px; }
   .map-pin-caption { font-size: 11px; padding-inline: 6px; min-height: 25px; }
+  .map-pin-caption[data-compact="true"] { min-height: 0; padding: 0; }
   .dispatch-sheet {
     flex: 0 0 auto;
     border-width: 1px 0 0;

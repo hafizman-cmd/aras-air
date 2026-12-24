@@ -5,12 +5,13 @@ import type { Zone } from "@/lib/types";
 
 export function ZoneManagerPanel({ currentZone, zones }: { currentZone: Zone; zones: Zone[] }) {
   const { t } = useLanguage();
-  if (!zones.length) return <p className="report-secondary">{t("No zones have been published yet.")}</p>;
-
   return (
     <div className="panel-stack">
-      <span className="field-label">{t(zones.length === 1 ? "{0} available zone" : "{0} available zones", zones.length)}</span>
       <div className="zone-directory">
+        <Link href="/" className="zone-entry" aria-current={!currentZone.slug ? "page" : undefined}>
+          <strong>{t("All reports")}</strong>
+          {currentZone.slug ? <ChevronRight size={18} aria-hidden="true" /> : <span className="current-zone">{t("Current")}</span>}
+        </Link>
         {zones.map((zone) => {
           const isCurrent = zone.slug === currentZone.slug;
           return (
@@ -21,6 +22,7 @@ export function ZoneManagerPanel({ currentZone, zones }: { currentZone: Zone; zo
           );
         })}
       </div>
+      {!zones.length && <p className="report-secondary">{t("No zones have been published yet.")}</p>}
     </div>
   );
 }

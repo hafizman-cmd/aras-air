@@ -6,7 +6,7 @@ import { createPinSchema } from "@/lib/guardrails/validation";
 import { PinPhotoError } from "@/lib/media/pin-photo";
 import { getRepository } from "@/lib/repo";
 import { SupabaseError } from "@/lib/supabase/admin";
-import type { HazardPin } from "@/lib/types";
+import { isActivePublicPin } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -30,8 +30,6 @@ async function readPins(request: Request) {
   const repo = getRepository();
   const now = Date.now();
   const generatedAt = new Date(now).toISOString();
-  const isPublic = (pin: HazardPin) =>
-    pin.status === "active" && Date.parse(pin.expiresAt) > now;
   if (url.searchParams.get("nearby") === "1") {
     const latitude = url.searchParams.get("lat")?.trim();
     const longitude = url.searchParams.get("lng")?.trim();
@@ -42,7 +40,7 @@ async function readPins(request: Request) {
       return NextResponse.json({ message: "Provide a valid map centre." }, { status: 400 });
     }
     const nearbyPins = (await repo.listPins(null))
-      .filter(isPublic)
+      .filter((pin) => isActivePublicPin(pin, now))
       .map((pin) => ({ pin, distance: haversineMeters(lat, lng, pin.lat, pin.lng) }))
       .filter(({ distance }) => distance <= NEARBY_REPORT_RADIUS_KM * 1000)
       .sort((a, b) => a.distance - b.distance)
@@ -51,10 +49,10 @@ async function readPins(request: Request) {
     return NextResponse.json({ pins: nearbyPins, generatedAt });
   }
 
-  return NextResponse.json({
-    pins: (await repo.listPins(zoneSlug)).filter(isPublic),
-    generatedAt,
-  });
+  const [pins, zones] = await Promise.all([repo.listPins(zoneSlug), zoneSlug ? [] : repo.listZones()]);
+  const publishedSlugs = new Set(zones.map(({ slug }) => slug));
+  return NextResponse.json({ pins: pins.filter((pin) => isActivePublicPin(pin, now) &&
+    (zoneSlug || pin.zoneSlug === null || publishedSlugs.has(pin.zoneSlug))), generatedAt });
 }
 
 export async function POST(request: Request) {

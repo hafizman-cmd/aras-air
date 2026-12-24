@@ -17,11 +17,12 @@ interface PinDetailPanelProps {
   photoPreview?: string;
   onPhotoSettled: (id: string) => void;
   votingAction: VoteAction | null;
+  backToNearby: boolean;
   onBack: () => void;
   onVote: (pin: HazardPin, action: VoteAction) => void;
 }
 
-export function PinDetailPanel({ pin, nowMs, isOnline, photoPreview, onPhotoSettled, votingAction, onBack, onVote }: PinDetailPanelProps) {
+export function PinDetailPanel({ pin, nowMs, isOnline, photoPreview, onPhotoSettled, votingAction, backToNearby, onBack, onVote }: PinDetailPanelProps) {
   const { language, t } = useLanguage();
   const status = getEffectiveStatus(pin, nowMs);
   const { label, tone } = getReportPresentation(pin.category, status, language);
@@ -30,7 +31,7 @@ export function PinDetailPanel({ pin, nowMs, isOnline, photoPreview, onPhotoSett
   return (
     <div className="panel-stack">
       <div className="panel-row">
-        <button type="button" onClick={onBack} className="action"><ArrowLeft size={16} aria-hidden="true" /> {pin.zoneSlug === null ? t("Nearby reports") : t("All reports")}</button>
+        <button type="button" onClick={onBack} className="action"><ArrowLeft size={16} aria-hidden="true" /> {t(backToNearby ? "Nearby reports" : "Reports")}</button>
         <span className="report-meta">{ttl.label}</span>
       </div>
       <div>

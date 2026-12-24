@@ -1,5 +1,4 @@
 export const GUIDE_DISMISSAL_KEY = "arasair_guide_v1";
-export const SAVED_ZONE_KEY = "arasair_last_zone";
 
 export function readLocalPreference(key: string): string | null {
   try {

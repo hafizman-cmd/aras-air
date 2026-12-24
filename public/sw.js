@@ -37,9 +37,11 @@ const PRECACHE_URLS = [
   "/zone/kelantan-pasir-mas",
   "/manifest.webmanifest",
   "/manifest-ms.webmanifest",
-  "/icons/icon-mark.svg",
+  "/icons/icon-32.png",
   "/icons/icon-192.png",
-  "/icons/icon-512.png"
+  "/icons/icon-512.png",
+  "/icons/icon-maskable-512.png",
+  "/icons/apple-touch-icon.png"
 ];
 
 self.addEventListener("install", (event) => {

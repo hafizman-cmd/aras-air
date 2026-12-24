@@ -9,7 +9,6 @@ import { LanguageSwitch } from "./LanguageSwitch";
 interface TopBarProps {
   zone: Zone;
   zoneSubtitle?: string;
-  isCountryOverview: boolean;
   isOnline: boolean;
   guideOpen: boolean;
   guideButtonRef: RefObject<HTMLButtonElement | null>;
@@ -20,11 +19,11 @@ interface TopBarProps {
 }
 
 export function TopBar({
-  zone, zoneSubtitle, isCountryOverview, isOnline, guideOpen, guideButtonRef,
+  zone, zoneSubtitle, isOnline, guideOpen, guideButtonRef,
   onToggleGuide, onOpenZones, onSwitchMode, onOpenComposer,
 }: TopBarProps) {
   const { t } = useLanguage();
-  const zoneName = zone.slug ? zone.name : t(isCountryOverview ? "Malaysia overview" : "Nearby reports");
+  const zoneName = zone.slug ? zone.name : t("All reports");
   const zoneLabel = zone.slug ? t("Change zone. Current zone: {0}", zoneName) : t("Choose zone");
   return (
     <header className="app-header">
