@@ -8,6 +8,7 @@ import { LanguageSwitch } from "./LanguageSwitch";
 
 interface TopBarProps {
   zone: Zone;
+  reportsLoading: boolean;
   zoneSubtitle?: string;
   isOnline: boolean;
   guideOpen: boolean;
@@ -19,7 +20,7 @@ interface TopBarProps {
 }
 
 export function TopBar({
-  zone, zoneSubtitle, isOnline, guideOpen, guideButtonRef,
+  zone, reportsLoading, zoneSubtitle, isOnline, guideOpen, guideButtonRef,
   onToggleGuide, onOpenZones, onSwitchMode, onOpenComposer,
 }: TopBarProps) {
   const { t } = useLanguage();
@@ -45,7 +46,7 @@ export function TopBar({
             {t("Flash")} <span>{t("2–4h")}</span>
           </button>
           <button type="button" aria-pressed={zone.mode === "monsoon"} onClick={() => onSwitchMode("monsoon")}>
-            {t("Monsoon")} <span>{t("12–24h")}</span>
+            {t("Monsoon")} <span>{t("3–24h")}</span>
           </button>
         </div>
         <div className="header-utilities">
@@ -68,7 +69,7 @@ export function TopBar({
           </button>
         </div>
       </div>
-      <button type="button" className="action action-primary report-action" onClick={onOpenComposer}>
+      <button type="button" className="action action-primary report-action" disabled={reportsLoading} onClick={onOpenComposer}>
         <Plus size={18} aria-hidden="true" /> {t("Report")}
       </button>
     </header>

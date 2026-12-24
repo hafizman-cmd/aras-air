@@ -15,7 +15,7 @@ import type {
   ZonePinHandling,
   ZoneSuggestion,
 } from "../types";
-import type { DataRepository } from "./types";
+import type { AdminReport, DataRepository } from "./types";
 
 interface ZoneRow {
   id: string;
@@ -150,13 +150,17 @@ async function listVisiblePins(zoneFilter?: string): Promise<HazardPin[]> {
     return rows.map(toPin);
   }
 
+  return (await listPinRows<PinRow>(query)).map(toPin);
+}
+
+async function listPinRows<T extends PinRow>(query: Record<string, string>): Promise<T[]> {
   const pageSize = 500;
-  const pins = new Map<string, HazardPin>();
+  const pins = new Map<string, T>();
   for (let offset = 0; ; offset += pageSize) {
-    const rows = await supabaseAdmin<PinRow[]>("pins", {
+    const rows = await supabaseAdmin<T[]>("pins", {
       query: { ...query, limit: String(pageSize), offset: String(offset) },
     });
-    for (const row of rows) pins.set(row.id, toPin(row));
+    for (const row of rows) pins.set(row.id, row);
     if (rows.length < pageSize) return [...pins.values()];
   }
 }
@@ -236,6 +240,21 @@ export class SupabaseRepository implements DataRepository {
     if (zoneSlug === null) return listVisiblePins("is.null");
     const zone = await this.getZoneBySlug(zoneSlug);
     return zone ? listVisiblePins(`eq.${zone.id}`) : [];
+  }
+
+  async listAdminReports(): Promise<AdminReport[]> {
+    const rows = await listPinRows<PinRow & { status_before_admin_removal: PinRow["status"] | null }>({
+      select: `${PIN_SELECT},status_before_admin_removal`,
+      or: "(and(status.in.(active,cleared),expires_at.gt.now),status_before_admin_removal.not.is.null)",
+      order: "created_at.desc,id.asc",
+    });
+    return rows.map((row) => ({ ...toPin(row), adminRemoved: row.status_before_admin_removal !== null }));
+  }
+
+  async setAdminReportRemoved(id: string, removed: boolean): Promise<boolean> {
+    return supabaseAdmin<boolean>("rpc/set_admin_report_removed", {
+      body: { p_pin_id: id, p_removed: removed },
+    });
   }
 
   async getPinPhoto(id: string | null, actorHash: string) {

@@ -39,6 +39,32 @@ const zoneMutationSchema = z.discriminatedUnion("action", [
 
 export type ZoneMutationInput = z.input<typeof zoneMutationSchema>;
 
+const reportModerationSchema = z.object({
+  id: z.string().regex(/^[a-zA-Z0-9-]{1,100}$/),
+  removed: z.boolean(),
+});
+
+export async function moderateAdminReport(input: unknown): Promise<{ saved: true } | { error: Message }> {
+  if (!await hasAdminSession()) return { error: "Your admin session has expired. Sign in again to manage reports." };
+  const parsed = reportModerationSchema.safeParse(input);
+  if (!parsed.success) return { error: "This report is no longer available." };
+  const { id, removed } = parsed.data;
+  const repo = getRepository();
+  if (repo instanceof SupabaseRepository && !zoneIdSchema.safeParse(id).success) {
+    return { error: "This report is no longer available." };
+  }
+  try {
+    if (!await repo.setAdminReportRemoved(id, removed)) return { error: "This report is no longer available." };
+  } catch (error) {
+    console.error("Admin report moderation failed", error);
+    return { error: "Could not update the report. Try again." };
+  }
+  revalidatePath("/admin");
+  revalidatePath("/");
+  revalidatePath("/zone/[slug]", "page");
+  return { saved: true };
+}
+
 const zoneDeletionErrors = {
   ZONE_NOT_FOUND: "This zone is no longer available.",
   INVALID_TARGET: "Choose another existing zone for the reports.",
@@ -146,5 +172,5 @@ export async function dismissAdminSuggestion(_previous: string, formData: FormDa
     return reviewError(error, "Could not dismiss the suggestion. Try again.");
   }
   revalidatePath("/admin");
-  redirect("/admin");
+  redirect("/admin?tab=review");
 }

@@ -8,6 +8,7 @@ import {
   getCategoryMeta,
   getReportCategory,
   getReportPresentation,
+  MODE_DEFAULT_TTL,
   MODE_TTL_OPTIONS,
   PASSABILITY_LABELS,
 } from "@/lib/categories";
@@ -73,8 +74,8 @@ export function ReportComposer({
 
   const currentLookup = locationLookup?.coords === confirmedCoords ? locationLookup : null;
   const streetName = editedStreetName ?? currentLookup?.name ?? "";
-  const preferredExpiry = ttlMinutes ?? getCategoryMeta(category).defaultTtlMinutes;
-  const expiry = ttlOptions.some((option) => option.minutes === preferredExpiry) ? preferredExpiry : ttlOptions[0].minutes;
+  const preferredExpiry = ttlMinutes ?? (mode === "flash" ? getCategoryMeta(category).defaultTtlMinutes : MODE_DEFAULT_TTL[mode]);
+  const expiry = ttlOptions.some((option) => option.minutes === preferredExpiry) ? preferredExpiry : MODE_DEFAULT_TTL[mode];
   const canSubmitLocation = insideZone || outsideAllZones;
   const destination = insideZone ? zone.slug : null;
 

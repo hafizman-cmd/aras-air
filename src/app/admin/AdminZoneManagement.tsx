@@ -1,7 +1,12 @@
 "use client";
 
+import { ArrowLeft, ArrowRight, ChevronRight, Pencil, Search } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition, type FormEvent } from "react";
+import type { AdminReport } from "@/lib/repo/types";
+import { groupZonesByState } from "@/lib/zone-groups";
+import { AdminReportList } from "./AdminReportList";
 import { useLanguage } from "@/components/LanguageProvider";
 import type { Message } from "@/lib/language";
 import type { AdminZone, ZonePinHandling } from "@/lib/types";
@@ -14,14 +19,94 @@ interface ZoneDeletion {
   photoKeys: string[];
 }
 
-export function AdminZoneManagement({ zones }: { zones: AdminZone[] }) {
+export function AdminZoneManagement({ zones, reportCounts, selectedZoneId, updated, reports, nowMs, canManageZones }: {
+  zones: AdminZone[];
+  reportCounts: Record<string, number>;
+  selectedZoneId?: string;
+  updated: boolean;
+  reports: AdminReport[];
+  nowMs: number;
+  canManageZones: boolean;
+}) {
   const { t } = useLanguage();
+  const router = useRouter();
   const [deletions, setDeletions] = useState<ZoneDeletion[]>([]);
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState("all");
   const visibleZones = zones.filter((zone) => !deletions.some((deletion) => deletion.id === zone.id));
+  const selected = visibleZones.find((zone) => zone.id === selectedZoneId);
+  const search = query.trim().toLowerCase();
+  const filteredZones = visibleZones.filter((zone) =>
+    (status === "all" || zone.isPublished === (status === "published")) &&
+    [zone.name, zone.state, zone.slug].some((value) => value.toLowerCase().includes(search))
+  );
+  const sortedZones = groupZonesByState(filteredZones).flatMap(({ zones }) => zones);
+
+  if (selected) {
+    return (
+      <section className="panel-stack" aria-labelledby="admin-zone-name">
+        <Link href="/admin" className="action action-quiet justify-self-start" prefetch={false}>
+          <ArrowLeft size={16} aria-hidden="true" /> {t("Back to zones")}
+        </Link>
+        <div className="admin-card admin-zone-summary">
+          <div>
+            <h2 id="admin-zone-name">{selected.name}</h2>
+            <p className="report-secondary break-all">{selected.state} ? {selected.slug}</p>
+          </div>
+          <div className="admin-actions">
+            <ZoneStatus isPublished={selected.isPublished} />
+            {selected.isPublished && (
+              <Link href={`/zone/${selected.slug}`} className="action" prefetch={false}>
+                {t("Open zone")} <ArrowRight size={16} aria-hidden="true" />
+              </Link>
+            )}
+            {canManageZones && (
+              <Link href={`/admin?edit=${encodeURIComponent(selected.id)}`} className="action action-primary" prefetch={false}>
+                <Pencil size={15} aria-hidden="true" /> {t("Edit zone details")}
+              </Link>
+            )}
+          </div>
+        </div>
+        {updated && <p className="admin-notice" role="status">{t("Zone updated.")}</p>}
+        <section className="admin-card panel-stack" aria-labelledby="admin-zone-reports">
+          <div className="admin-section-title">
+            <h2 id="admin-zone-reports">{t("Reports")}</h2>
+            <span className="admin-count">{t("{0} total", reports.length)}</span>
+          </div>
+          {reports.length ? <AdminReportList reports={reports} nowMs={nowMs} /> :
+            <p className="report-secondary">{t("No reports to review in this zone.")}</p>}
+        </section>
+        {canManageZones && (
+          <section className="admin-card panel-stack" aria-labelledby="admin-zone-actions">
+            <div className="admin-section-title"><h2 id="admin-zone-actions">{t("Zone actions")}</h2></div>
+            <ManagedZone key={selected.id} zone={selected} targets={visibleZones.filter((target) => target.id !== selected.id)}
+              onDelete={(deletion) => {
+                setDeletions((previous) => [...previous, deletion]);
+                router.replace("/admin", { scroll: false });
+              }} />
+          </section>
+        )}
+      </section>
+    );
+  }
 
   return (
-    <section className="admin-card panel-stack mt-4" aria-labelledby="managed-zones">
-      <div className="admin-section-title"><h2 id="managed-zones">{t("Manage zones")}</h2></div>
+    <section className="admin-card admin-zone-directory" aria-labelledby="managed-zones">
+      <div className="admin-zone-toolbar">
+        <div className="admin-section-title"><h2 id="managed-zones">{t(canManageZones ? "Manage zones" : "Reports by zone")}</h2></div>
+        <div className="admin-zone-filters">
+          <label className="admin-zone-search">
+            <Search size={17} aria-hidden="true" />
+            <input type="search" className="field" aria-label={t("Search zones")} placeholder={t("Search zones")} value={query}
+              onChange={(event) => setQuery(event.target.value)} />
+          </label>
+          <select className="field" aria-label={t("Status")} value={status} onChange={(event) => setStatus(event.target.value)}>
+            <option value="all">{t("All statuses")}</option>
+            <option value="published">{t("Published")}</option>
+            <option value="archived">{t("Archived")}</option>
+          </select>
+        </div>
+      </div>
       {deletions.length > 0 && <div className="panel-stack" aria-live="polite">
         {deletions.map(({ id, name, affectedCount, photoKeys }) => (
           <div key={id} className="utility-card panel-stack">
@@ -35,17 +120,41 @@ export function AdminZoneManagement({ zones }: { zones: AdminZone[] }) {
           </div>
         ))}
       </div>}
-      {visibleZones.length === 0 && <p className="report-secondary">{t("There are no zones to manage.")}</p>}
-      <ul className="panel-stack">
-        {visibleZones.map((zone) => (
-          <li key={zone.id} className="utility-card panel-stack">
-            <ManagedZone zone={zone} targets={visibleZones.filter((target) => target.id !== zone.id)}
-              onDelete={(deletion) => setDeletions((previous) => [...previous, deletion])} />
-          </li>
-        ))}
-      </ul>
+      {sortedZones.length ? (
+        <table className="admin-zone-table">
+          <thead>
+            <tr>
+              <th scope="col">{t("Zone name")}</th>
+              <th scope="col" className="admin-zone-state">{t("State")}</th>
+              <th scope="col">{t("Status")}</th>
+              <th scope="col" className="admin-zone-report-count">{t("Reports")}</th>
+              <th scope="col"><span className="sr-only">{t("Open zone details")}</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {sortedZones.map((zone) => (
+              <tr key={zone.id}>
+                <td>
+                  <Link href={`/admin?zone=${encodeURIComponent(zone.id)}`} className="admin-zone-link" prefetch={false}>
+                    {zone.name}<span className="admin-zone-state-small">{zone.state}</span>
+                  </Link>
+                </td>
+                <td className="admin-zone-state">{zone.state}</td>
+                <td><ZoneStatus isPublished={zone.isPublished} /></td>
+                <td className="admin-zone-report-count">{reportCounts[zone.slug] ?? 0}</td>
+                <td><ChevronRight size={16} aria-hidden="true" /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : <p className="admin-zone-empty report-secondary">{t(visibleZones.length ? "No zones match your search or filters." : "There are no zones to manage.")}</p>}
     </section>
   );
+}
+
+function ZoneStatus({ isPublished }: { isPublished: boolean }) {
+  const { t } = useLanguage();
+  return <span className={isPublished ? "admin-count admin-zone-status" : "admin-count admin-zone-status is-archived"}>{t(isPublished ? "Published" : "Archived")}</span>;
 }
 
 function ManagedZone({ zone, targets, onDelete }: {
@@ -79,21 +188,6 @@ function ManagedZone({ zone, targets, onDelete }: {
     });
   }
 
-  function saveDetails(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    submit({ action: "edit", id: zone.id, details: {
-      slug: String(data.get("slug")).trim() || undefined,
-      name: String(data.get("name")),
-      state: String(data.get("state")),
-      mode: data.get("mode") === "monsoon" ? "monsoon" : "flash",
-      centerLat: Number(data.get("centerLat")),
-      centerLng: Number(data.get("centerLng")),
-      corridorRadiusKm: Number(data.get("corridorRadiusKm")),
-      description: String(data.get("description")),
-    } });
-  }
-
   function deleteZone(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -107,42 +201,7 @@ function ManagedZone({ zone, targets, onDelete }: {
 
   return (
     <>
-      <div className="admin-section-title">
-        <div className="min-w-0">
-          <h3 className="font-semibold">{zone.name}</h3>
-          <p className="report-meta break-all">{zone.state} · {zone.slug}</p>
-        </div>
-        <span className="admin-count">{t(zone.isPublished ? "Published" : "Archived")} · {t("Pins: {0}", zone.pinCount)}</span>
-      </div>
       {feedback && <p className={feedback.error ? "report-warning" : "report-meta"} role={feedback.error ? "alert" : "status"}>{t(feedback.message)}</p>}
-      <details className="report-options">
-        <summary>{t("Edit zone details")}</summary>
-        <form key={zone.updatedAt} onSubmit={saveDetails} className="mt-3">
-          <fieldset disabled={pending} className="panel-stack">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label><span className="field-label">{t("Zone name")}</span><input className="field" name="name" defaultValue={zone.name} required minLength={3} maxLength={80} /></label>
-              <label><span className="field-label">{t("State")}</span><input className="field" name="state" defaultValue={zone.state} required minLength={2} maxLength={40} /></label>
-              <label>
-                <span className="field-label">{t("Flood mode")}</span>
-                <select className="field" name="mode" defaultValue={zone.mode}>
-                  <option value="flash">{t("Flash")}</option>
-                  <option value="monsoon">{t("Monsoon")}</option>
-                </select>
-              </label>
-              <label><span className="field-label">{t("Radius (km)")}</span><input className="field" type="number" name="corridorRadiusKm" defaultValue={zone.corridorRadiusKm} min={0.5} max={30} step="any" required /></label>
-              <label><span className="field-label">{t("Centre latitude")}</span><input className="field" type="number" name="centerLat" defaultValue={zone.centerLat} min={-90} max={90} step="any" required /></label>
-              <label><span className="field-label">{t("Centre longitude")}</span><input className="field" type="number" name="centerLng" defaultValue={zone.centerLng} min={-180} max={180} step="any" required /></label>
-            </div>
-            <label><span className="field-label">{t("Roads or landmarks covered (optional)")}</span><input className="field" name="description" defaultValue={zone.description} maxLength={240} /></label>
-            <label>
-              <span className="field-label">{t("New slug (optional)")}</span>
-              <input className="field" name="slug" placeholder={zone.slug} minLength={3} maxLength={64} spellCheck={false} />
-              <span className="report-meta">{t("Changing the slug changes the public link.")}</span>
-            </label>
-            <button className="action action-primary justify-self-start" type="submit">{t("Save zone details")}</button>
-          </fieldset>
-        </form>
-      </details>
       <div>
         <button className="action" type="button" disabled={pending}
           onClick={() => submit({ action: "publication", id: zone.id, isPublished: !zone.isPublished })}>

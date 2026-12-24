@@ -4,9 +4,9 @@ import { Localized, useLanguage } from "@/components/LanguageProvider";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { Phone } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import { GUIDE_DISMISSAL_KEY, readLocalPreference, writeLocalPreference } from "@/lib/browser-storage";
-import { CLIENT_COOLDOWN_MS, MALAYSIA_EMERGENCY_CONTACTS, NEARBY_REPORT_RADIUS_KM } from "@/lib/constants";
+import { CLIENT_COOLDOWN_MS, MALAYSIA_EMERGENCY_CONTACTS, MALAYSIA_OVERVIEW, NEARBY_REPORT_RADIUS_KM } from "@/lib/constants";
 import { getReportCategory, getReportPresentation } from "@/lib/categories";
 import { haversineMeters, isPointInZone } from "@/lib/geo";
 import {
@@ -64,12 +64,16 @@ interface ArasAirAppProps {
 }
 
 type MapView = { lat: number; lng: number; zoom: number };
+const NO_PINS: HazardPin[] = [];
 
 export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = false }: ArasAirAppProps) {
   const { language, t } = useLanguage();
   const router = useRouter();
 
   const [zone, setZone] = useState<Zone>(initialZone);
+  const [displayZone, previewZone] = useOptimistic(zone);
+  const [, startZoneNavigation] = useTransition();
+  const loadingZone = displayZone.slug !== zone.slug;
   const [zones, setZones] = useState<Zone[]>(initialZones);
   const [pins, setPins] = useState<HazardPin[]>(initialPins);
   const hasActiveZone = !!zone.slug;
@@ -171,22 +175,22 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
   }, [isHome, initialZone, initialZones]);
 
   const entryZoneSlug = zone.slug !== initialZone.slug ? zone.slug : "";
+  const activeSlug = zone.slug;
   useEffect(() => {
-    if (!entryZoneSlug) return;
+    if (!activeSlug || (!isOnline && !entryZoneSlug)) return;
     const controller = new AbortController();
     const load = async () => {
       const version = pinMutationVersion.current;
       try {
-        const response = await fetch(`/api/zones/${encodeURIComponent(entryZoneSlug)}`, {
+        const response = await fetch(`/api/zones/${encodeURIComponent(activeSlug)}`, {
           cache: "no-store",
           signal: controller.signal,
         });
         if (!response.ok) return;
         const data = await response.json() as { pins: HazardPin[] };
-        if (controller.signal.aborted || activeZoneRef.current !== entryZoneSlug) return;
+        if (controller.signal.aborted || activeZoneRef.current !== activeSlug || version !== pinMutationVersion.current) return;
         setPins((prev) => {
-          const keepCurrent = !isOnline || version !== pinMutationVersion.current;
-          const retained = prev.filter((pin) => keepCurrent || pin.zoneSlug !== entryZoneSlug || pin.isPendingSync);
+          const retained = prev.filter((pin) => !isOnline || pin.zoneSlug !== activeSlug || pin.isPendingSync);
           const keys = new Set(retained.map((pin) => pin.idempotencyKey));
           return [...retained, ...data.pins.filter((pin) => !keys.has(pin.idempotencyKey))];
         });
@@ -194,9 +198,13 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
         // The existing offline refresh can restore a saved corridor snapshot.
       }
     };
-    void load();
-    return () => controller.abort();
-  }, [entryZoneSlug, isOnline]);
+    if (entryZoneSlug) void load();
+    const poll = isOnline ? window.setInterval(() => void load(), 30_000) : undefined;
+    return () => {
+      controller.abort();
+      window.clearInterval(poll);
+    };
+  }, [activeSlug, entryZoneSlug, isOnline]);
 
   useEffect(() => {
     setActiveTab("overview");
@@ -385,9 +393,8 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
   const cooldownRemainingSec = Math.max(0, Math.ceil((cooldownUntilMs - nowMs) / 1000));
 
   const pinsUrl = hasActiveZone
-    ? `/api/pins?nearby=1&lat=${currentMapCenter.lat.toFixed(5)}&lng=${currentMapCenter.lng.toFixed(5)}`
+    ? `/api/pins?nearby=1&lat=${currentMapCenter.lat.toFixed(5)}&lng=${currentMapCenter.lng.toFixed(5)}${selectedPinId ? `&selected=${encodeURIComponent(selectedPinId)}` : ""}`
     : "/api/pins";
-  const retainedNearbyPinId = hasActiveZone ? selectedPinId : null;
   useEffect(() => {
     if (!isOnline) return;
     const controller = new AbortController();
@@ -396,11 +403,16 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
       try {
         const response = await fetch(pinsUrl, { signal: controller.signal, cache: "no-store" });
         if (!response.ok) return;
-        const data = await response.json() as { pins: HazardPin[] };
+        const data = await response.json() as { pins: HazardPin[]; selectedPin?: HazardPin };
         if (controller.signal.aborted || version !== pinMutationVersion.current) return;
         const keys = new Set(data.pins.map((pin) => pin.idempotencyKey));
+        const report = data.selectedPin;
+        if (report && !keys.has(report.idempotencyKey)) {
+          data.pins.push(report);
+          keys.add(report.idempotencyKey);
+        }
         setPins((prev) => [...data.pins, ...prev.filter((pin) => !keys.has(pin.idempotencyKey) &&
-          (pin.isPendingSync || (hasActiveZone && (pin.zoneSlug !== null || pin.id === retainedNearbyPinId))))]);
+          (pin.isPendingSync || (hasActiveZone && pin.zoneSlug !== null)))]);
       } catch {
         // Keep the visible reports during network interruptions.
       }
@@ -412,7 +424,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
       window.clearInterval(poll);
       controller.abort();
     };
-  }, [pinsUrl, hasActiveZone, isOnline, retainedNearbyPinId]);
+  }, [pinsUrl, hasActiveZone, isOnline]);
 
   const zonePins = useMemo(() => pins.filter((pin) => pin.zoneSlug === zone.slug), [pins, zone.slug]);
   const nearbyPins = useMemo(() => pins.filter((pin) => pin.zoneSlug === null && (
@@ -479,20 +491,29 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
     setExpanded(true);
   }, [activeTab]);
 
-  const openZone = useCallback((slug: string) => {
-    router.push(`/zone/${slug}`);
-  }, [router]);
+  const openZone = useCallback((target: Zone | null) => {
+    const nextZone = target ?? MALAYSIA_OVERVIEW;
+    setGuideOpen(null);
+    setActiveTab("overview");
+    setExpanded(false);
+    setPickingLocation(false);
+    if (nextZone.slug === displayZone.slug) return;
+    startZoneNavigation(() => {
+      previewZone(nextZone);
+      router.push(nextZone.slug ? `/zone/${nextZone.slug}` : "/", { scroll: false });
+    });
+  }, [displayZone.slug, previewZone, router]);
 
   const handleSwitchMode = useCallback(
     (targetMode: FloodMode) => {
-      if (zone.mode === targetMode) return;
-      if (!hasActiveZone) {
+      if (displayZone.mode === targetMode) return;
+      if (!displayZone.slug && !loadingZone) {
         setZone((current) => ({ ...current, mode: targetMode }));
         return;
       }
       const targetZone = zones.find((z) => z.mode === targetMode);
       if (targetZone) {
-        openZone(targetZone.slug);
+        openZone(targetZone);
       } else {
         showNotice(targetMode === "flash" ? "No flash zone is available yet." : "No monsoon zone is available yet.");
         setActiveTab("zones");
@@ -500,7 +521,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
         setExpanded(true);
       }
     },
-    [zone.mode, hasActiveZone, zones, openZone, showNotice]
+    [displayZone, loadingZone, zones, openZone, showNotice]
   );
 
   const handleCopy = useCallback(async (kind: "link" | "summary") => {
@@ -759,8 +780,9 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
   return (
     <main className="dispatch-app">
       <TopBar
-        zone={zone}
-        zoneSubtitle={locatedView && hasActiveZone && !isPointInZone(locatedView, zone)
+        zone={displayZone}
+        reportsLoading={loadingZone}
+        zoneSubtitle={!loadingZone && locatedView && hasActiveZone && !isPointInZone(locatedView, zone)
           ? t("Your location is outside this zone")
           : undefined}
         isOnline={isOnline}
@@ -801,16 +823,16 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
         )}
         <section className="map-frame" aria-label={t("Street map and community reports")}>
           <FloodMap
-            zone={zone}
-            pins={mapPins}
-            selectedPinId={selectedPinId}
-            priorityPinId={topHazard?.id}
+            zone={displayZone}
+            pins={loadingZone ? NO_PINS : mapPins}
+            selectedPinId={loadingZone ? null : selectedPinId}
+            priorityPinId={loadingZone ? undefined : topHazard?.id}
             pickLocationMode={pickingLocation}
             pickedCoords={pickedCoords}
             reportZones={reportZones}
             nowMs={nowMs}
             fitPublicView
-            focusPins={zone.slug === initialZone.slug ? initialPins : zonePins}
+            focusPins={loadingZone ? NO_PINS : zone.slug === initialZone.slug ? initialPins : zonePins}
             onLocate={setLocatedView}
             onSelectPin={handleSelectPin}
             onPickLocation={setPickedCoords}
@@ -824,7 +846,8 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
         <BottomSheet
           expanded={expanded}
           activeTab={activeTab}
-          hasActiveZone={hasActiveZone}
+          hasActiveZone={!!displayZone.slug}
+          reportsLoading={loadingZone}
           canBrowseNearby={canBrowseNearby}
           summary={summary}
           topHazard={topHazard}
@@ -849,7 +872,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
             setPickingLocation(false);
           }}
         >
-          {activeTab === "overview" && hasActiveZone && (
+          {activeTab === "overview" && hasActiveZone && !loadingZone && (
             <div className="panel-stack">
               <ZoneActions
                 slug={zone.slug}
@@ -920,8 +943,9 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
 
           {activeTab === "zones" && (
             <ZoneManagerPanel
-              currentZone={zone}
+              currentZone={displayZone}
               zones={zones}
+              onChooseZone={openZone}
             />
           )}
 

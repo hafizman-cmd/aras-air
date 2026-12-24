@@ -78,11 +78,14 @@ export const MODE_TTL_OPTIONS: Record<FloodMode, Array<{ minutes: number; label:
     { minutes: 240, label: "4H" },
   ],
   monsoon: [
+    { minutes: 180, label: "3H" },
     { minutes: 720, label: "12H" },
     { minutes: 1080, label: "18H" },
     { minutes: 1440, label: "24H" },
   ],
 };
+
+export const MODE_DEFAULT_TTL: Record<FloodMode, number> = { flash: 180, monsoon: 1080 };
 
 export const MODE_LABELS: Record<FloodMode, { name: string; code: string }> = {
   flash: {

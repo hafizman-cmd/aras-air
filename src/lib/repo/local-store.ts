@@ -20,7 +20,9 @@ import type {
   ZonePayload,
   ZoneSuggestion,
 } from "../types";
-import type { DataRepository } from "./types";
+import type { AdminReport, DataRepository } from "./types";
+
+type LocalPin = HazardPin & { statusBeforeAdminRemoval?: HazardPin["status"] };
 
 interface LocalPinVote extends PinVote {
   voterHash?: string;
@@ -29,7 +31,7 @@ interface LocalPinVote extends PinVote {
 interface LocalStoreState {
   version: number;
   zones: Zone[];
-  pins: HazardPin[];
+  pins: LocalPin[];
   votes: LocalPinVote[];
   zoneSuggestions: ZoneSuggestion[];
   recentOutsideReportClients: Record<string, { client: string; createdAt: string }>;
@@ -100,17 +102,19 @@ function persistState(state: LocalStoreState): void {
   }
 }
 
-function withNormalizedStatus(pin: HazardPin, nowMs: number = Date.now()): HazardPin {
-  return {
+function withNormalizedStatus(pin: LocalPin, nowMs: number = Date.now()): HazardPin {
+  const normalized = {
     ...pin,
     hasPhoto: Boolean(pin.photoDataUrl),
     photoDataUrl: undefined,
     photoBytes: undefined,
     status: getEffectiveStatus(pin, nowMs),
   };
+  delete normalized.statusBeforeAdminRemoval;
+  return normalized;
 }
 
-function writeZoneChanges(state: LocalStoreState) {
+function writeStoreChanges(state: LocalStoreState) {
   const temporaryFile = `${STORE_FILE}.${crypto.randomUUID()}.tmp`;
   fs.mkdirSync(path.dirname(STORE_FILE), { recursive: true });
   try {
@@ -241,6 +245,29 @@ export class LocalRepository implements DataRepository {
       .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
   }
 
+  async listAdminReports(): Promise<AdminReport[]> {
+    return this.getState().pins
+      .filter((pin) => pin.status !== "hidden" || pin.statusBeforeAdminRemoval !== undefined)
+      .map((pin) => ({ ...withNormalizedStatus(pin), adminRemoved: pin.statusBeforeAdminRemoval !== undefined }))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  async setAdminReportRemoved(id: string, removed: boolean): Promise<boolean> {
+    const state = this.getState();
+    const pin = state.pins.find((item) => item.id === id);
+    if (!pin || (pin.status === "hidden" && !pin.statusBeforeAdminRemoval)) return false;
+    if (removed === Boolean(pin.statusBeforeAdminRemoval)) return true;
+
+    const updated = {
+      ...pin,
+      status: removed ? "hidden" as const : pin.statusBeforeAdminRemoval ?? pin.status,
+      statusBeforeAdminRemoval: removed ? pin.status : undefined,
+      updatedAt: new Date().toISOString(),
+    };
+    writeStoreChanges({ ...state, pins: state.pins.map((item) => item.id === id ? updated : item) });
+    return true;
+  }
+
   async getPinPhoto(id: string | null, actorHash: string) {
     const { retryAfterSec: retryAfter } = checkRateLimit("list_pins", actorHash);
     if (retryAfter > 0 || !id) return { reference: null, retryAfter };
@@ -265,7 +292,7 @@ export class LocalRepository implements DataRepository {
     const ids = new Set(suggestion ? reportIds.filter((reportId) => suggestion.reportIds.includes(reportId)) : reportIds);
     const assigned = new Set(eligibleReports(state.pins, zone, ids, nowMs).map((pin) => pin.id));
     const review = { status: "published" as const, reviewedAt, zoneSlug: zone.slug, assignedCount: assigned.size };
-    writeZoneChanges({
+    writeStoreChanges({
       ...state,
       zones: [zone, ...state.zones],
       pins: state.pins.map((pin) => assigned.has(pin.id) ? { ...pin, zoneId: zone.id, zoneSlug: zone.slug } : pin),
@@ -278,7 +305,7 @@ export class LocalRepository implements DataRepository {
     const state = this.getState();
     pendingSuggestion(state, id);
     const review = { status: "dismissed" as const, reviewedAt: new Date().toISOString() };
-    writeZoneChanges({ ...state, zoneSuggestions: state.zoneSuggestions.map((item) => item.id === id ? { ...item, review } : item) });
+    writeStoreChanges({ ...state, zoneSuggestions: state.zoneSuggestions.map((item) => item.id === id ? { ...item, review } : item) });
   }
 
   async assignUnzonedReports(zoneSlug: string, reportIds: string[]): Promise<HazardPin[]> {

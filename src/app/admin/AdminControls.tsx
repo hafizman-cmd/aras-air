@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { CreateZoneForm } from "@/components/CreateZoneForm";
 import { translateFeedback } from "@/lib/language";
 import type { HazardPin, Zone, ZoneSuggestion } from "@/lib/types";
-import { dismissAdminSuggestion, publishAdminZone, signInAdmin } from "./actions";
+import { dismissAdminSuggestion, mutateAdminZone, publishAdminZone, signInAdmin } from "./actions";
 
 export function AdminSignIn() {
   const { language, t } = useLanguage();
@@ -23,9 +23,10 @@ export function AdminSignIn() {
   );
 }
 
-export function AdminZoneEditor({ zones, baseZone, suggestion, sourceReport, reports, nowMs }: {
+export function AdminZoneEditor({ zones, baseZone, editZone, suggestion, sourceReport, reports, nowMs }: {
   zones: Zone[];
   baseZone: Zone;
+  editZone?: Zone;
   suggestion?: ZoneSuggestion;
   sourceReport?: Pick<HazardPin, "id" | "lat" | "lng" | "mode">;
   reports: HazardPin[];
@@ -37,16 +38,29 @@ export function AdminZoneEditor({ zones, baseZone, suggestion, sourceReport, rep
   return (
     <div className="panel-stack">
       <CreateZoneForm
-        currentZone={sourceReport ? { ...baseZone, mode: sourceReport.mode } : baseZone}
+        currentZone={editZone ?? (sourceReport ? { ...baseZone, mode: sourceReport.mode } : baseZone)}
         zones={zones}
-        center={sourceReport ? { lat: sourceReport.lat, lng: sourceReport.lng }
+        center={editZone ? { lat: editZone.centerLat, lng: editZone.centerLng }
+          : sourceReport ? { lat: sourceReport.lat, lng: sourceReport.lng }
           : suggestion ? { lat: suggestion.centerLat, lng: suggestion.centerLng }
             : { lat: baseZone.centerLat, lng: baseZone.centerLng }}
-        initialRadiusKm={suggestion?.radiusKm ?? (sourceReport ? 1 : undefined)}
+        initialRadiusKm={editZone?.corridorRadiusKm ?? suggestion?.radiusKm ?? (sourceReport ? 1 : undefined)}
         supportingPins={reports}
         sourceReportId={sourceReport?.id}
         nowMs={nowMs}
-        onCreateZone={async (zone, reportIds) => {
+        editZone={editZone}
+        onSave={async (zone, reportIds) => {
+          if (editZone) {
+            const result = await mutateAdminZone({ action: "edit", id: editZone.id, details: {
+              ...zone, slug: zone.slug === editZone.slug ? undefined : zone.slug,
+            } });
+            if ("error" in result) {
+              if (result.refresh) router.refresh();
+              throw new Error(result.error);
+            }
+            router.replace(`/admin?zone=${encodeURIComponent(editZone.id)}&updated=${encodeURIComponent(editZone.id)}`);
+            return;
+          }
           const result = await publishAdminZone({ zone, reportIds, suggestionId: suggestion?.id ?? null });
           if ("error" in result) throw new Error(result.error);
           router.replace(`/admin?published=${encodeURIComponent(result.slug)}&assigned=${result.assignedCount}`);

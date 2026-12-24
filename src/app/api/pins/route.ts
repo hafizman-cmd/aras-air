@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { MODE_DEFAULT_TTL, MODE_TTL_OPTIONS } from "@/lib/categories";
 import { MAX_UPLOAD_BYTES, NEARBY_REPORT_RADIUS_KM } from "@/lib/constants";
 import { haversineMeters } from "@/lib/geo";
 import { limitPinRequest } from "@/lib/guardrails/pin-rate-limit";
@@ -39,14 +40,16 @@ async function readPins(request: Request) {
       || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
       return NextResponse.json({ message: "Provide a valid map centre." }, { status: 400 });
     }
-    const nearbyPins = (await repo.listPins(null))
-      .filter((pin) => isActivePublicPin(pin, now))
+    const activePins = (await repo.listPins(null)).filter((pin) => isActivePublicPin(pin, now));
+    const nearbyPins = activePins
       .map((pin) => ({ pin, distance: haversineMeters(lat, lng, pin.lat, pin.lng) }))
       .filter(({ distance }) => distance <= NEARBY_REPORT_RADIUS_KM * 1000)
       .sort((a, b) => a.distance - b.distance)
       .slice(0, 50)
       .map(({ pin }) => pin);
-    return NextResponse.json({ pins: nearbyPins, generatedAt });
+    const selectedId = url.searchParams.get("selected");
+    const selectedPin = selectedId ? activePins.find((pin) => pin.id === selectedId) : undefined;
+    return NextResponse.json({ pins: nearbyPins, selectedPin, generatedAt });
   }
 
   const [pins, zones] = await Promise.all([repo.listPins(zoneSlug), zoneSlug ? [] : repo.listZones()]);
@@ -129,7 +132,14 @@ async function createPin(request: Request, actorHash: string) {
     );
   }
 
-  const ttlMinutes = parsed.data.mode === "flash" ? 180 : 1080;
+  const { mode, ttlMinutes: requestedTtl } = parsed.data;
+  if (requestedTtl !== undefined && !MODE_TTL_OPTIONS[mode].some(({ minutes }) => minutes === requestedTtl)) {
+    return NextResponse.json(
+      { error: "VALIDATION_ERROR", message: "Choose an available report duration for this flood mode." },
+      { status: 400 }
+    );
+  }
+  const ttlMinutes = requestedTtl ?? MODE_DEFAULT_TTL[mode];
   const { pin, deduplicated } = await getRepository().createPin({ ...parsed.data, ttlMinutes }, actorHash);
   return NextResponse.json({ pin, deduplicated }, { status: deduplicated ? 200 : 201 });
 }

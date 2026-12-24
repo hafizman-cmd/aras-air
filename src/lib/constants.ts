@@ -1,4 +1,4 @@
-import type { EmergencyContact } from "./types";
+import type { EmergencyContact, Zone } from "./types";
 
 export const APP_NAME = "ARAS AIR";
 export const APP_TAGLINE = "Street-level flood dispatch board for Malaysia";
@@ -91,3 +91,18 @@ export const MALAYSIAN_STATES = [
   "Sarawak",
   "WP Labuan",
 ];
+export const MALAYSIA_OVERVIEW: Zone = {
+  id: "",
+  slug: "",
+  name: "Malaysia overview",
+  state: "Malaysia",
+  mode: "flash",
+  centerLat: 4.2,
+  centerLng: 109.5,
+  defaultZoom: 4,
+  corridorRadiusKm: 0,
+  description: "",
+  isSeeded: false,
+  createdAt: "",
+  updatedAt: "",
+};

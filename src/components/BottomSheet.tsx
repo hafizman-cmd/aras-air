@@ -15,6 +15,7 @@ interface BottomSheetProps {
   expanded: boolean;
   activeTab: SheetTab;
   hasActiveZone: boolean;
+  reportsLoading: boolean;
   canBrowseNearby: boolean;
   summary: ZoneSummaryCounts;
   topHazard: HazardPin | undefined;
@@ -45,6 +46,7 @@ export function BottomSheet({
   expanded,
   activeTab,
   hasActiveZone,
+  reportsLoading,
   canBrowseNearby,
   summary,
   topHazard,
@@ -117,7 +119,8 @@ export function BottomSheet({
           </button>
         </div>
       )}
-      <div className="sheet-peek" hidden={pickingLocation || activeTab !== "overview"}>
+      {reportsLoading && activeTab === "overview" && <p className="sheet-peek" role="status">{t("Loading reports…")}</p>}
+      <div className="sheet-peek" hidden={reportsLoading || pickingLocation || activeTab !== "overview"}>
         <dl className="status-grid">
           <div><dt>{t("Active")}</dt><dd>{summary.active}</dd></div>
           <div data-tone="danger"><dt>{t("High risk")}</dt><dd>{summary.hazard}</dd></div>
@@ -137,7 +140,7 @@ export function BottomSheet({
         )}
       </div>
       <div id="dispatch-panel" ref={contentRef} className="sheet-content aras-scroll" hidden={pickingLocation}>
-        {activeTab === "overview" && (
+        {activeTab === "overview" && !reportsLoading && (
           <div className="overview-feed">
             <button type="button" className="action" onClick={onOpenFeed}>
               <List size={17} aria-hidden="true" /> {t("Browse reports")} <span className="report-total">{summary.total}</span>

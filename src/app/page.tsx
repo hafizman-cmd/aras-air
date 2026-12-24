@@ -1,25 +1,9 @@
 import { ArasAirApp } from "@/components/ArasAirApp";
+import { MALAYSIA_OVERVIEW } from "@/lib/constants";
 import { getRepository } from "@/lib/repo";
 import { isActivePublicPin } from "@/lib/time";
-import type { Zone } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
-
-const malaysiaOverview: Zone = {
-  id: "",
-  slug: "",
-  name: "Malaysia overview",
-  state: "Malaysia",
-  mode: "flash",
-  centerLat: 4.2,
-  centerLng: 109.5,
-  defaultZoom: 4,
-  corridorRadiusKm: 0,
-  description: "",
-  isSeeded: false,
-  createdAt: "",
-  updatedAt: "",
-};
 
 export default async function HomePage({ searchParams }: {
   searchParams: Promise<{ zone?: string | string[] }>;
@@ -37,7 +21,7 @@ export default async function HomePage({ searchParams }: {
   return (
     <ArasAirApp
       isHome
-      initialZone={payload?.zone ?? malaysiaOverview}
+      initialZone={payload?.zone ?? MALAYSIA_OVERVIEW}
       initialZones={zones}
       initialPins={pins}
     />

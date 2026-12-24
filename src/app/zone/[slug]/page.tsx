@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { cache } from "react";
 import { ArasAirApp } from "@/components/ArasAirApp";
 import { MODE_LABELS } from "@/lib/categories";
 import { DEFAULT_APP_URL, SAFETY_DISCLAIMER_SHORT } from "@/lib/constants";
@@ -10,6 +11,7 @@ import { getServerLanguage } from "@/lib/server-language";
 import { formatMytStamp } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
+const getZonePayload = cache((slug: string) => getRepository().getZonePayload(slug));
 
 export async function generateMetadata({
   params,
@@ -19,8 +21,7 @@ export async function generateMetadata({
   const { slug } = await params;
   const language = await getServerLanguage();
   const t = translate.bind(null, language);
-  const repo = getRepository();
-  const payload = await repo.getZonePayload(slug);
+  const payload = await getZonePayload(slug);
 
   if (!payload) {
     return {
@@ -79,7 +80,7 @@ export default async function ZonePage({
   const repo = getRepository();
   const [zones, payload] = await Promise.all([
     repo.listZones(),
-    repo.getZonePayload(slug),
+    getZonePayload(slug),
   ]);
 
   if (!payload) {

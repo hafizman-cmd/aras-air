@@ -9,12 +9,16 @@ import type {
   ZoneSuggestion,
 } from "../types";
 
+export type AdminReport = HazardPin & { adminRemoved: boolean };
+
 export interface DataRepository {
   listZones(): Promise<Zone[]>;
   getZoneBySlug(slug: string): Promise<Zone | null>;
   createZone(input: CreateZoneInput): Promise<Zone>;
   getZonePayload(slug: string): Promise<ZonePayload | null>;
   listPins(zoneSlug?: string | null): Promise<HazardPin[]>;
+  listAdminReports(): Promise<AdminReport[]>;
+  setAdminReportRemoved(id: string, removed: boolean): Promise<boolean>;
   getPinPhoto(id: string | null, actorHash: string): Promise<{ reference: string | null; retryAfter: number }>;
   listZoneSuggestions(): Promise<ZoneSuggestion[]>;
   publishZoneFromReports(input: CreateZoneInput, reportIds: string[]): Promise<{ zone: Zone; assignedCount: number }>;
