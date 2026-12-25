@@ -3,6 +3,7 @@ import fs from "fs";
 import path from "path";
 import { getReportCategory } from "../categories";
 import { AUTO_CLEAR_VOTE_THRESHOLD } from "../constants";
+import { FEEDBACK_PAGE_SIZE, FEEDBACK_SUMMARY_SIZE, type FeedbackEntry, type FeedbackFilters, type FeedbackInbox, type FeedbackReview, type FeedbackSubmission } from "../feedback";
 import { haversineMeters, isPointInZone } from "../geo";
 import { checkRateLimit } from "../guardrails/rate-limit";
 import { PIN_PHOTO_MIME_TYPE, sanitizePinPhoto } from "../media/pin-photo";
@@ -34,6 +35,7 @@ interface LocalStoreState {
   pins: LocalPin[];
   votes: LocalPinVote[];
   zoneSuggestions: ZoneSuggestion[];
+  feedback: FeedbackEntry[];
   recentOutsideReportClients: Record<string, { client: string; createdAt: string }>;
 }
 
@@ -67,6 +69,7 @@ function loadInitialState(): LocalStoreState {
           pins: parsed.pins,
           votes: Array.isArray(parsed.votes) ? parsed.votes : [],
           zoneSuggestions: parsed.zoneSuggestions ?? [],
+          feedback: parsed.feedback ?? [],
           recentOutsideReportClients: parsed.recentOutsideReportClients ?? {},
         };
         return globalForStore.__arasAirLocalStore;
@@ -83,6 +86,7 @@ function loadInitialState(): LocalStoreState {
     pins: seed.pins,
     votes: [],
     zoneSuggestions: [],
+    feedback: [],
     recentOutsideReportClients: {},
   };
   globalForStore.__arasAirLocalStore = initial;
@@ -201,6 +205,58 @@ function recordZoneSuggestion(state: LocalStoreState, pin: HazardPin, client: st
 export class LocalRepository implements DataRepository {
   private getState(): LocalStoreState {
     return loadInitialState();
+  }
+
+  async createFeedback(input: FeedbackSubmission): Promise<boolean> {
+    const state = this.getState();
+    if (state.feedback.some(({ id }) => id === input.id)) return false;
+    const entry: FeedbackEntry = { ...input, status: "new", adminNote: "", createdAt: new Date().toISOString(), version: 1 };
+    writeStoreChanges({ ...state, feedback: [...state.feedback, entry] });
+    return true;
+  }
+
+  async countNewFeedback(): Promise<number> {
+    return this.getState().feedback.filter(({ status }) => status === "new").length;
+  }
+
+  async listFeedback(filters: FeedbackFilters): Promise<FeedbackInbox> {
+    const dated = this.getState().feedback.filter(({ createdAt }) =>
+      (!filters.start || createdAt >= filters.start) && (!filters.end || createdAt < filters.end));
+    const query = filters.query.toLowerCase();
+    const matching = dated.filter((entry) =>
+      (!filters.kind || entry.kind === filters.kind) &&
+      (!filters.category || entry.category === filters.category) &&
+      (!filters.screen || entry.screen === filters.screen) &&
+      (!filters.status || entry.status === filters.status) && entry.message.toLowerCase().includes(query));
+    matching.sort((a, b) => Number(b.status === "new") - Number(a.status === "new") ||
+      b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
+    const offset = (filters.page - 1) * FEEDBACK_PAGE_SIZE;
+
+    function countValues<Value extends string>(values: (Value | null)[]) {
+      const counts = new Map<Value, number>();
+      for (const value of values) {
+        if (value !== null) counts.set(value, (counts.get(value) ?? 0) + 1);
+      }
+      return Array.from(counts, ([value, count]) => ({ value, count }))
+        .sort((a, b) => b.count - a.count || a.value.localeCompare(b.value)).slice(0, FEEDBACK_SUMMARY_SIZE);
+    }
+
+    const problems = dated.filter(({ kind }) => kind === "problem");
+    return {
+      total: matching.length,
+      entries: matching.slice(offset, offset + FEEDBACK_PAGE_SIZE),
+      categories: countValues(problems.map(({ category }) => category)),
+      screens: countValues(problems.map(({ screen }) => screen)),
+    };
+  }
+
+  async reviewFeedback({ id, status, adminNote, version }: FeedbackReview): Promise<boolean> {
+    const state = this.getState();
+    const existing = state.feedback.find((entry) => entry.id === id);
+    if (!existing || existing.version !== version) return false;
+    const feedback = state.feedback.map((entry) => entry.id === id ? { ...entry, status, adminNote, version: version + 1 } : entry);
+    writeStoreChanges({ ...state, feedback });
+    return true;
   }
 
   async listZones(): Promise<Zone[]> {

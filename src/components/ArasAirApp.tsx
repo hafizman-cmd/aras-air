@@ -786,6 +786,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
           ? t("Your location is outside this zone")
           : undefined}
         isOnline={isOnline}
+        feedbackScreen={pickingLocation ? "report" : expanded || activeTab === "overview" ? activeTab : "map"}
         guideOpen={guideOpen !== null}
         guideButtonRef={guideButtonRef}
         onToggleGuide={() => guideOpen ? dismissGuide() : setGuideOpen("reopened")}

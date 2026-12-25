@@ -1,3 +1,4 @@
+import type { FeedbackFilters, FeedbackInbox, FeedbackReview, FeedbackSubmission } from "../feedback";
 import type {
   CreatePinInput,
   CreateZoneInput,
@@ -12,6 +13,10 @@ import type {
 export type AdminReport = HazardPin & { adminRemoved: boolean };
 
 export interface DataRepository {
+  createFeedback(input: FeedbackSubmission): Promise<boolean>;
+  listFeedback(filters: FeedbackFilters): Promise<FeedbackInbox>;
+  countNewFeedback(): Promise<number>;
+  reviewFeedback(input: FeedbackReview): Promise<boolean>;
   listZones(): Promise<Zone[]>;
   getZoneBySlug(slug: string): Promise<Zone | null>;
   createZone(input: CreateZoneInput): Promise<Zone>;

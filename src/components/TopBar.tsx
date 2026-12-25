@@ -3,7 +3,9 @@
 import { useLanguage } from "@/components/LanguageProvider";
 import { ChevronDown, CircleHelp, MapPin, Plus, Waves } from "lucide-react";
 import type { RefObject } from "react";
+import type { FeedbackScreen } from "@/lib/feedback";
 import type { FloodMode, Zone } from "@/lib/types";
+import { FeedbackDialog } from "./FeedbackDialog";
 import { LanguageSwitch } from "./LanguageSwitch";
 
 interface TopBarProps {
@@ -11,6 +13,7 @@ interface TopBarProps {
   reportsLoading: boolean;
   zoneSubtitle?: string;
   isOnline: boolean;
+  feedbackScreen: FeedbackScreen;
   guideOpen: boolean;
   guideButtonRef: RefObject<HTMLButtonElement | null>;
   onToggleGuide: () => void;
@@ -20,7 +23,7 @@ interface TopBarProps {
 }
 
 export function TopBar({
-  zone, reportsLoading, zoneSubtitle, isOnline, guideOpen, guideButtonRef,
+  zone, reportsLoading, zoneSubtitle, isOnline, feedbackScreen, guideOpen, guideButtonRef,
   onToggleGuide, onOpenZones, onSwitchMode, onOpenComposer,
 }: TopBarProps) {
   const { t } = useLanguage();
@@ -67,6 +70,7 @@ export function TopBar({
           >
             <CircleHelp size={20} aria-hidden="true" />
           </button>
+          <FeedbackDialog screen={feedbackScreen} isOnline={isOnline} />
         </div>
       </div>
       <button type="button" className="action action-primary report-action" disabled={reportsLoading} onClick={onOpenComposer}>

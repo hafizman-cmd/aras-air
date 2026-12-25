@@ -59,6 +59,10 @@ Set `RATE_LIMIT_IP_HEADER` to a header your ingress overwrites with one client I
 
 Flash pins expire after 3 hours and Monsoon pins after 18 hours. The rolling one-minute limits per actor are 120 reads, 4 creates, and 15 vote requests. Retries count against these limits. The RPC prunes expired events for the current actor and bucket. To also remove events from inactive actors, schedule `DELETE FROM public.rate_limit_events WHERE created_at < now() - interval '1 day';` as a database maintenance job.
 
+### App feedback
+
+Apply the [app feedback migration](supabase/migrations/20261226000100_app_feedback.sql) before deploying this version with Supabase. The Feedback button in the public header sends a category, the current screen name, and any written details to the signed-in admin dashboard at `/admin?tab=feedback`. Admins can filter submissions, review recurring problems, change status, and save a private note. Submissions and notes are restricted to the server-side service role. The existing ingress rate limit allows four feedback submissions per minute per actor in a separate bucket. For local development, submissions and reviews use the configured JSON store.
+
 ### Field photos
 
 Apply the [photo storage migration](supabase/migrations/20261223000300_pin_photo_storage.sql) after the pin API migration. It creates the private `pin-photos` bucket with a 1,500,000-byte file limit, allows `image/webp`, and blocks direct `anon` and `authenticated` access to the bucket. The app uses the existing server-only `SUPABASE_SERVICE_ROLE_KEY` for uploads and downloads. Keep the project's global Storage limit at or above the bucket limit. Direct PostgREST readers of `public.pins` must select named non-photo columns. [Supabase Storage access control](https://supabase.com/docs/guides/storage/security/access-control) · [Supabase upload limits](https://supabase.com/docs/guides/storage/uploads/file-limits)

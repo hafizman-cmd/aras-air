@@ -8,6 +8,7 @@ interface RateBucketConfig {
 const BUCKETS: Record<string, RateBucketConfig> = {
   list_pins: { limit: 120, windowMs: 60_000 },
   create_pin: { limit: 4, windowMs: 60_000 }, // max 4 pins / min per client hash
+  create_feedback: { limit: 4, windowMs: 60_000 },
   vote_pin: { limit: 15, windowMs: 60_000 }, // max 15 votes / min
   create_zone: { limit: 3, windowMs: 10 * 60_000 }, // max 3 zones / 10 min
   location_name: { limit: 10, windowMs: 60_000 },

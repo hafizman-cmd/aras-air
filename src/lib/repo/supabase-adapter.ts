@@ -1,3 +1,4 @@
+import { FEEDBACK_PAGE_SIZE, FEEDBACK_SUMMARY_SIZE, type FeedbackFilters, type FeedbackInbox, type FeedbackReview, type FeedbackSubmission } from "../feedback";
 import { isPointInZone } from "../geo";
 import { sanitizePinPhoto } from "../media/pin-photo";
 import { computeZoneSummary } from "../share";
@@ -166,6 +167,24 @@ async function listPinRows<T extends PinRow>(query: Record<string, string>): Pro
 }
 
 export class SupabaseRepository implements DataRepository {
+  createFeedback(input: FeedbackSubmission): Promise<boolean> {
+    return supabaseAdmin<boolean>("rpc/create_app_feedback", { body: { submission: input } });
+  }
+
+  listFeedback(filters: FeedbackFilters): Promise<FeedbackInbox> {
+    return supabaseAdmin<FeedbackInbox>("rpc/list_app_feedback", {
+      body: { filters, page_size: FEEDBACK_PAGE_SIZE, summary_size: FEEDBACK_SUMMARY_SIZE },
+    });
+  }
+
+  countNewFeedback(): Promise<number> {
+    return supabaseAdmin<number>("rpc/count_new_app_feedback");
+  }
+
+  reviewFeedback(input: FeedbackReview): Promise<boolean> {
+    return supabaseAdmin<boolean>("rpc/review_app_feedback", { body: { review: input } });
+  }
+
   async listZones(): Promise<Zone[]> {
     const rows = await supabaseAdmin<ZoneRow[]>("zones", {
       query: { is_published: "eq.true", order: "updated_at.desc,id.asc" },

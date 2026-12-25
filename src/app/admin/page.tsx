@@ -1,16 +1,17 @@
 import { Localized } from "@/components/LanguageProvider";
 import { LanguageSwitch } from "@/components/LanguageSwitch";
-import { ArrowLeft, ArrowRight, CheckCircle2, ClipboardList, Layers, Plus, ShieldCheck } from "lucide-react";
+import { ArrowLeft, ArrowRight, CheckCircle2, ClipboardList, Layers, MessageSquare, Plus, ShieldCheck } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { adminIsConfigured, hasAdminSession } from "@/lib/admin-session";
-import { translate } from "@/lib/language";
+import { translate, type Language, type Message } from "@/lib/language";
 import { getRepository } from "@/lib/repo";
 import { SupabaseRepository } from "@/lib/repo/supabase-adapter";
 import { buildSeedData } from "@/lib/seed";
 import { getServerLanguage } from "@/lib/server-language";
 import { formatMytStamp, getEffectiveStatus } from "@/lib/time";
 import { AdminSignIn, AdminZoneEditor } from "./AdminControls";
+import { AdminFeedbackInbox, type FeedbackSearchParams } from "./AdminFeedbackInbox";
 import { AdminReportList } from "./AdminReportList";
 import { AdminZoneManagement } from "./AdminZoneManagement";
 import { signOutAdmin } from "./actions";
@@ -20,8 +21,54 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: translate(await getServerLanguage(), "Admin"), robots: { index: false, follow: false } };
 }
 
+function AdminHeader({ title }: { title: Message }) {
+  return (
+    <header className="admin-header">
+      <div>
+        <p className="admin-brand"><ShieldCheck size={18} aria-hidden="true" /> Aras Air</p>
+        <h1><Localized message={title} /></h1>
+      </div>
+      <div className="admin-actions">
+        <LanguageSwitch />
+        <Link href="/" className="action" prefetch={false}><Localized message="Public map" /> <ArrowRight size={16} aria-hidden="true" /></Link>
+        <form action={signOutAdmin}><button type="submit" className="action"><Localized message="Sign out" /></button></form>
+      </div>
+    </header>
+  );
+}
+
+function AdminNavigation({ current, language, reviewCount = 0, newFeedback }: {
+  current: "zones" | "review" | "feedback";
+  language: Language;
+  reviewCount?: number;
+  newFeedback: number;
+}) {
+  return (
+    <div className="admin-navigation">
+      <nav className="admin-tabs" aria-label={translate(language, "Admin")}>
+        <Link href="/admin" aria-current={current === "zones" ? "page" : undefined} prefetch={false}>
+          <Layers size={17} aria-hidden="true" /> <Localized message="Zones" />
+        </Link>
+        <Link href="/admin?tab=review" aria-current={current === "review" ? "page" : undefined} prefetch={false}>
+          <ClipboardList size={17} aria-hidden="true" /> <Localized message="Review" />
+          {reviewCount > 0 && <span className="admin-count">{reviewCount}</span>}
+        </Link>
+        <Link href="/admin?tab=feedback" aria-current={current === "feedback" ? "page" : undefined} prefetch={false}>
+          <MessageSquare size={17} aria-hidden="true" /> <Localized message="Feedback" />
+          {newFeedback > 0 && <span className="admin-count"><Localized message="{0} new" values={[newFeedback]} /></span>}
+        </Link>
+      </nav>
+      {current !== "feedback" && (
+        <Link href="/admin?new=1" className="action action-primary" prefetch={false}>
+          <Plus size={17} aria-hidden="true" /> <Localized message="New zone" />
+        </Link>
+      )}
+    </div>
+  );
+}
+
 export default async function AdminPage({ searchParams }: {
-  searchParams: Promise<{ suggestion?: string; report?: string; new?: string; tab?: string; zone?: string; edit?: string; updated?: string; published?: string; assigned?: string }>;
+  searchParams: Promise<FeedbackSearchParams & { suggestion?: string; report?: string; new?: string; tab?: string; zone?: string; edit?: string; updated?: string; published?: string; assigned?: string }>;
 }) {
   if (!await hasAdminSession()) {
     return (
@@ -33,7 +80,7 @@ export default async function AdminPage({ searchParams }: {
         <div>
           <ShieldCheck size={25} aria-hidden="true" />
           <h1><Localized message="Aras Air admin" /></h1>
-          <p className="report-secondary"><Localized message="Sign in to review suggestions and publish reporting zones." /></p>
+          <p className="report-secondary"><Localized message="Sign in to manage reporting zones and review feedback." /></p>
         </div>
         {adminIsConfigured() ? <AdminSignIn /> : <p className="utility-card"><Localized message="Admin sign-in is unavailable. Contact the site operator." /></p>}
       </main>
@@ -43,12 +90,27 @@ export default async function AdminPage({ searchParams }: {
   const params = await searchParams;
   const language = await getServerLanguage();
   const repo = getRepository();
+  const newFeedbackCount = repo.countNewFeedback().catch((error: unknown) => {
+    console.error("Unable to count new app feedback", error);
+    return 0;
+  });
+  if (params.tab === "feedback") {
+    return (
+      <main className="admin-page">
+        <AdminHeader title="App feedback" />
+        <AdminNavigation current="feedback" language={language} newFeedback={await newFeedbackCount} />
+        <AdminFeedbackInbox params={params} language={language} />
+      </main>
+    );
+  }
+
   const canManageZones = repo instanceof SupabaseRepository;
-  const [zoneDirectory, suggestions, adminReports] = await Promise.all([
+  const [zoneDirectory, suggestions, adminReports, newFeedback] = await Promise.all([
     canManageZones ? repo.listAdminZones() : repo.listZones().then((zones) =>
       zones.map((zone) => ({ ...zone, isPublished: true, pinCount: 0 }))),
     repo.listZoneSuggestions(),
     repo.listAdminReports(),
+    newFeedbackCount,
   ]);
   const zones = zoneDirectory.filter((zone) => zone.isPublished);
   const pins = adminReports.filter((pin) => !pin.adminRemoved);
@@ -80,17 +142,7 @@ export default async function AdminPage({ searchParams }: {
 
   return (
     <main className="admin-page">
-      <header className="admin-header">
-        <div>
-          <p className="admin-brand"><ShieldCheck size={18} aria-hidden="true" /> Aras Air</p>
-          <h1><Localized message="Zone administration" /></h1>
-        </div>
-        <div className="admin-actions">
-          <LanguageSwitch />
-          <Link href="/" className="action" prefetch={false}><Localized message="Public map" /> <ArrowRight size={16} aria-hidden="true" /></Link>
-          <form action={signOutAdmin}><button type="submit" className="action"><Localized message="Sign out" /></button></form>
-        </div>
-      </header>
+      <AdminHeader title="Zone administration" />
 
       {published && (
         <div className="admin-published" role="status">
@@ -116,20 +168,7 @@ export default async function AdminPage({ searchParams }: {
         </section>
       ) : (
         <>
-          <div className="admin-navigation">
-            <nav className="admin-tabs" aria-label={translate(language, "Zone administration")}>
-              <Link href="/admin" aria-current={!reviewing ? "page" : undefined} prefetch={false}>
-                <Layers size={17} aria-hidden="true" /> <Localized message="Zones" />
-              </Link>
-              <Link href="/admin?tab=review" aria-current={reviewing ? "page" : undefined} prefetch={false}>
-                <ClipboardList size={17} aria-hidden="true" /> <Localized message="Review" />
-                {reviewCount > 0 && <span className="admin-count">{reviewCount}</span>}
-              </Link>
-            </nav>
-            <Link href="/admin?new=1" className="action action-primary" prefetch={false}>
-              <Plus size={17} aria-hidden="true" /> <Localized message="New zone" />
-            </Link>
-          </div>
+          <AdminNavigation current={reviewing ? "review" : "zones"} language={language} reviewCount={reviewCount} newFeedback={newFeedback} />
           {(params.suggestion || params.report || (params.edit && !editZone) || (params.zone && !selectedZone)) && (
             <p className="admin-notice" role="status">
               <Localized message={params.suggestion ? "This suggestion is no longer awaiting review."
