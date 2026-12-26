@@ -15,6 +15,7 @@ type MapView = { lat: number; lng: number; zoom: number };
 const MALAYSIA_BOUNDS: L.LatLngBoundsLiteral = [[0.8, 99.4], [7.6, 119.5]];
 const CLUSTER_MAX_ZOOM = 13;
 const STREET_ZOOM = 16;
+const REPORT_GROUP_SIZE = 36;
 
 interface FloodMapProps {
   zone: Zone;
@@ -24,6 +25,7 @@ interface FloodMapProps {
   pickedCoords: { lat: number; lng: number } | null;
   nowMs: number;
   onSelectPin?: (pinId: string) => void;
+  onSelectReportGroup?: (pinIds: string[]) => void;
   onPickLocation: (coords: { lat: number; lng: number }) => void;
   onMapCenterChange?: (coords: MapView) => void;
   onLocate?: (view: MapView) => void;
@@ -32,6 +34,33 @@ interface FloodMapProps {
   priorityPinId?: string;
   coveragePreviewKm?: number;
   reportZones?: readonly Zone[];
+}
+
+function groupOverlappingPins(map: L.Map, pins: readonly HazardPin[], zoom: number) {
+  const cells = new Map<string, { anchor: L.Point; pins: HazardPin[] }>();
+  const groups: HazardPin[][] = [];
+  for (const pin of pins) {
+    const point = map.project([pin.lat, pin.lng], zoom);
+    const cellX = Math.floor(point.x / REPORT_GROUP_SIZE);
+    const cellY = Math.floor(point.y / REPORT_GROUP_SIZE);
+    let match: HazardPin[] | undefined;
+    // Check neighbouring cells so reports across a cell boundary can still share a marker.
+    for (let x = cellX - 1; x <= cellX + 1 && !match; x++) {
+      for (let y = cellY - 1; y <= cellY + 1 && !match; y++) {
+        const candidate = cells.get(`${x}:${y}`);
+        if (candidate && Math.abs(candidate.anchor.x - point.x) < REPORT_GROUP_SIZE &&
+          Math.abs(candidate.anchor.y - point.y) < REPORT_GROUP_SIZE) match = candidate.pins;
+      }
+    }
+    if (match) {
+      match.push(pin);
+    } else {
+      const group = [pin];
+      cells.set(`${cellX}:${cellY}`, { anchor: point, pins: group });
+      groups.push(group);
+    }
+  }
+  return groups;
 }
 
 function buildPinIcon(pin: HazardPin, selected: boolean, priority: boolean, nowMs: number, language: Language, compact: boolean): L.DivIcon {
@@ -80,6 +109,7 @@ export default function FloodMap({
   pickedCoords,
   nowMs,
   onSelectPin,
+  onSelectReportGroup,
   onPickLocation,
   onMapCenterChange,
   onLocate,
@@ -101,6 +131,7 @@ export default function FloodMap({
   const pickedCoordsRef = useRef(pickedCoords);
   const onPickLocationRef = useRef(onPickLocation);
   const onSelectPinRef = useRef(onSelectPin);
+  const onSelectReportGroupRef = useRef(onSelectReportGroup);
   const onMapCenterChangeRef = useRef(onMapCenterChange);
   const onLocateRef = useRef(onLocate);
   const [tileStatus, setTileStatus] = useState<"loading" | "ready" | "unavailable">("loading");
@@ -110,6 +141,7 @@ export default function FloodMap({
   pickedCoordsRef.current = pickedCoords;
   onPickLocationRef.current = onPickLocation;
   onSelectPinRef.current = onSelectPin;
+  onSelectReportGroupRef.current = onSelectReportGroup;
   onMapCenterChangeRef.current = onMapCenterChange;
   onLocateRef.current = onLocate;
 
@@ -250,6 +282,12 @@ export default function FloodMap({
     const map = mapRef.current;
     const layer = markersLayerRef.current;
     if (!map || !layer) return;
+    const pickReportLocation = (pin: HazardPin) => {
+      onPickLocationRef.current({ lat: Number(pin.lat.toFixed(6)), lng: Number(pin.lng.toFixed(6)) });
+      if (fitPublicView && map.getZoom() < CLUSTER_MAX_ZOOM) {
+        map.setView([pin.lat, pin.lng], CLUSTER_MAX_ZOOM, { animate: false });
+      }
+    };
     const addPin = (pin: HazardPin, compact: boolean) => {
       const isSelected = pin.id === selectedPinId;
       const isPriority = pin.id === priorityPinId;
@@ -261,27 +299,60 @@ export default function FloodMap({
         title: `${label}: ${pin.streetName}`,
       });
       marker.on("click", () => {
-        if (pickModeRef.current) {
-          onPickLocationRef.current({
-            lat: Number(pin.lat.toFixed(6)),
-            lng: Number(pin.lng.toFixed(6)),
-          });
-          if (fitPublicView && map.getZoom() < CLUSTER_MAX_ZOOM) {
-            map.setView([pin.lat, pin.lng], CLUSTER_MAX_ZOOM, { animate: false });
-          }
-          return;
-        }
-        onSelectPinRef.current?.(pin.id);
+        if (pickModeRef.current) pickReportLocation(pin);
+        else onSelectPinRef.current?.(pin.id);
       });
       marker.addTo(layer);
       marker.getElement()?.setAttribute("aria-label", `${label}, ${pin.streetName}`);
     };
 
+    const addGroup = (group: HazardPin[], compact: boolean) => {
+      const anchor = group[0];
+      const bounds = L.latLngBounds(group.map((pin) => [pin.lat, pin.lng]));
+      const sameLocation = bounds.getNorthWest().equals(bounds.getSouthEast(), 0);
+      const opensReports = !compact || sameLocation;
+      const label = translate(language, opensReports ? "View {0} reports" : "Zoom to {0} reports", group.length);
+      const count = document.createElement("span");
+      count.textContent = String(group.length);
+      const selected = opensReports && group.some((pin) => pin.id === selectedPinId);
+      const marker = L.marker(opensReports ? [anchor.lat, anchor.lng] : bounds.getCenter(), {
+        icon: L.divIcon({ className: "map-report-cluster", html: count, iconSize: [REPORT_GROUP_SIZE, REPORT_GROUP_SIZE] }),
+        title: label,
+        zIndexOffset: selected ? 600 : 400,
+      }).addTo(layer);
+      const element = marker.getElement();
+      if (element) {
+        element.setAttribute("aria-label", label);
+        if (selected) element.dataset.selected = "true";
+        if (opensReports) {
+          const tones = group.map((pin) => getReportPresentation(pin.category, getEffectiveStatus(pin, nowMs)).tone);
+          if (tones.includes("danger")) element.dataset.tone = "danger";
+          else if (tones.includes("caution")) element.dataset.tone = "caution";
+        }
+      }
+      marker.on("click", () => {
+        if (opensReports) {
+          if (pickModeRef.current) pickReportLocation(anchor);
+          else onSelectReportGroupRef.current?.(group.map((pin) => pin.id));
+          return;
+        }
+        const animate = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        map.fitBounds(bounds, { padding: [44, 44], maxZoom: CLUSTER_MAX_ZOOM, animate });
+      });
+    };
+
     const renderMarkers = () => {
       layer.clearLayers();
       const zoom = map.getZoom();
-      if (!fitPublicView || zoom >= CLUSTER_MAX_ZOOM) {
+      if (!onSelectReportGroupRef.current) {
         for (const pin of pins) addPin(pin, false);
+        return;
+      }
+      if (!fitPublicView || zoom >= CLUSTER_MAX_ZOOM) {
+        for (const group of groupOverlappingPins(map, pins, zoom)) {
+          if (group.length === 1) addPin(group[0], false);
+          else addGroup(group, false);
+        }
         return;
       }
 
@@ -295,24 +366,8 @@ export default function FloodMap({
         else groups.set(key, [pin]);
       }
       for (const group of groups.values()) {
-        if (group.length === 1) {
-          addPin(group[0], true);
-          continue;
-        }
-        const bounds = L.latLngBounds(group.map((pin) => [pin.lat, pin.lng]));
-        const label = translate(language, "Zoom to {0} reports", group.length);
-        const count = document.createElement("span");
-        count.textContent = String(group.length);
-        const marker = L.marker(bounds.getCenter(), {
-          icon: L.divIcon({ className: "map-report-cluster", html: count, iconSize: [36, 36] }),
-          title: label,
-          zIndexOffset: 400,
-        }).addTo(layer);
-        marker.getElement()?.setAttribute("aria-label", label);
-        marker.on("click", () => {
-          const animate = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-          map.fitBounds(bounds, { padding: [44, 44], maxZoom: CLUSTER_MAX_ZOOM, animate });
-        });
+        if (group.length === 1) addPin(group[0], true);
+        else addGroup(group, true);
       }
     };
     renderMarkers();

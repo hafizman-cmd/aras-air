@@ -2,9 +2,11 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { ArasAirApp } from "@/components/ArasAirApp";
+import { AppOpenRecorder } from "@/components/AppOpenRecorder";
 import { MODE_LABELS } from "@/lib/categories";
 import { DEFAULT_APP_URL, SAFETY_DISCLAIMER_SHORT } from "@/lib/constants";
 import { translate } from "@/lib/language";
+import { getPrivacyOperator } from "@/lib/privacy-server";
 import { getRepository } from "@/lib/repo";
 import { buildZoneShareUrl } from "@/lib/share";
 import { getServerLanguage } from "@/lib/server-language";
@@ -88,10 +90,13 @@ export default async function ZonePage({
   }
 
   return (
-    <ArasAirApp
-      initialZone={payload.zone}
-      initialZones={zones}
-      initialPins={payload.pins}
-    />
+    <>
+      {getPrivacyOperator() && <AppOpenRecorder />}
+      <ArasAirApp
+        initialZone={payload.zone}
+        initialZones={zones}
+        initialPins={payload.pins}
+      />
+    </>
   );
 }

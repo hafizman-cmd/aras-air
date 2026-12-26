@@ -9,7 +9,7 @@ import { translateFeedback, type Message } from "@/lib/language";
 import { formatAgeShort } from "@/lib/time";
 import type { HazardPin, ZoneSummaryCounts } from "@/lib/types";
 
-export type SheetTab = "overview" | "feed" | "nearby" | "detail" | "report" | "zones" | "emergency";
+export type SheetTab = "overview" | "feed" | "nearby" | "group" | "detail" | "report" | "zones" | "emergency";
 
 interface BottomSheetProps {
   expanded: boolean;
@@ -36,6 +36,7 @@ const PANEL_TITLES: Record<SheetTab, Message> = {
   overview: "Zone overview",
   feed: "Reports",
   nearby: "Nearby reports",
+  group: "Reports at this spot",
   detail: "Report details",
   report: "New report",
   zones: "Flood zones",

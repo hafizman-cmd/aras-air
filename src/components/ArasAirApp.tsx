@@ -41,7 +41,7 @@ import { EmergencyPanel } from "./EmergencyPanel";
 import { FirstVisitGuide } from "./FirstVisitGuide";
 import { OfflineBanner } from "./OfflineBanner";
 import { PinDetailPanel } from "./PinDetailPanel";
-import { PinList } from "./PinList";
+import { PinList, PinRows } from "./PinList";
 import { ReportComposer } from "./ReportComposer";
 import { TopBar } from "./TopBar";
 import { ZoneActions } from "./ZoneActions";
@@ -83,7 +83,8 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
 
   const [expanded, setExpanded] = useState(false);
   const [activeTab, setActiveTab] = useState<SheetTab>("overview");
-  const [detailBackTab, setDetailBackTab] = useState<"feed" | "nearby">("feed");
+  const [detailBackTab, setDetailBackTab] = useState<"feed" | "nearby" | "group" | "report">("feed");
+  const [reportGroup, setReportGroup] = useState<{ ids: Set<string>; nearby: boolean }>();
   const [pickingLocation, setPickingLocation] = useState(false);
   const [selectedPinId, setSelectedPinId] = useState<string | null>(null);
   const [submittedPhoto, setSubmittedPhoto] = useState<{ pinId: string; url: string } | null>(null);
@@ -440,7 +441,8 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
       || Date.parse(b.pin.updatedAt) - Date.parse(a.pin.updatedAt))[0]?.pin,
   [overviewPins, nowMs]);
 
-  const showingNearby = activeTab === "nearby" || (activeTab === "detail" && detailBackTab === "nearby");
+  const reportTab = activeTab === "detail" ? detailBackTab : activeTab;
+  const showingNearby = reportTab === "nearby" || (reportTab === "group" && reportGroup?.nearby === true);
   const reportScopePins = showingNearby ? nearbyPins : overviewPins;
   const filteredPins = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -460,6 +462,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
   const mapPins = useMemo(() => statusFilter === "expired" ? filteredPins : filteredPins.filter(
     (pin) => getEffectiveStatus(pin, nowMs) !== "expired" || pin.id === selectedPinId
   ), [filteredPins, nowMs, selectedPinId, statusFilter]);
+  const groupPins = activeTab === "group" ? mapPins.filter((pin) => reportGroup?.ids.has(pin.id)) : NO_PINS;
 
   const selectedPin = useMemo(
     () => pins.find((p) => p.id === selectedPinId) ?? null,
@@ -486,10 +489,19 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
   const handleSelectPin = useCallback((pinId: string) => {
     setGuideOpen(null);
     setSelectedPinId(pinId);
-    if (activeTab !== "detail") setDetailBackTab(activeTab === "nearby" ? "nearby" : "feed");
+    if (activeTab !== "detail") {
+      setDetailBackTab(activeTab === "nearby" || activeTab === "group" || activeTab === "report" ? activeTab : "feed");
+    }
     setActiveTab("detail");
     setExpanded(true);
   }, [activeTab]);
+
+  const handleSelectReportGroup = (pinIds: string[]) => {
+    setReportGroup({ ids: new Set(pinIds), nearby: showingNearby });
+    setGuideOpen(null);
+    setActiveTab("group");
+    setExpanded(true);
+  };
 
   const openZone = useCallback((target: Zone | null) => {
     const nextZone = target ?? MALAYSIA_OVERVIEW;
@@ -786,7 +798,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
           ? t("Your location is outside this zone")
           : undefined}
         isOnline={isOnline}
-        feedbackScreen={pickingLocation ? "report" : expanded || activeTab === "overview" ? activeTab : "map"}
+        feedbackScreen={pickingLocation ? "report" : activeTab === "group" ? "map" : expanded || activeTab === "overview" ? activeTab : "map"}
         guideOpen={guideOpen !== null}
         guideButtonRef={guideButtonRef}
         onToggleGuide={() => guideOpen ? dismissGuide() : setGuideOpen("reopened")}
@@ -836,6 +848,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
             focusPins={loadingZone ? NO_PINS : zone.slug === initialZone.slug ? initialPins : zonePins}
             onLocate={setLocatedView}
             onSelectPin={handleSelectPin}
+            onSelectReportGroup={handleSelectReportGroup}
             onPickLocation={setPickedCoords}
             onMapCenterChange={setCurrentMapCenter}
           />
@@ -911,6 +924,10 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
             />
           )}
 
+          {activeTab === "group" && (groupPins.length ? (
+            <PinRows pins={groupPins} selectedPinId={selectedPinId} nowMs={nowMs} onSelectPin={handleSelectPin} />
+          ) : <p className="priority-empty">{t("No reports are currently visible at this spot.")}</p>)}
+
           {activeTab === "detail" && selectedPin && (
             <PinDetailPanel
               pin={selectedPin}
@@ -919,7 +936,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
               photoPreview={submittedPhoto?.pinId === onlineDetailPinId ? submittedPhoto?.url : undefined}
               onPhotoSettled={discardSubmittedPhoto}
               votingAction={votingAction}
-              backToNearby={detailBackTab === "nearby"}
+              backLabel={({ feed: "Reports", nearby: "Nearby reports", group: "Reports at this spot", report: "Back to draft" } as const)[detailBackTab]}
               onBack={() => setActiveTab(detailBackTab)}
               onVote={(p, action) => void handleVote(p, action)}
             />
@@ -932,11 +949,13 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
                 zone={reportZone}
                 zones={zones}
                 existingPins={pins}
+                nowMs={nowMs}
                 confirmedCoords={confirmedCoords}
                 cooldownRemainingSec={cooldownRemainingSec}
                 isSubmitting={isSubmittingPin}
                 onPickOnMap={() => setPickingLocation(true)}
                 onSelectZone={(nextZone) => setReportZoneSlug(nextZone.slug)}
+                onViewExistingReport={handleSelectPin}
                 onSubmit={handleCreatePin}
               />
             </div>

@@ -49,6 +49,16 @@ pnpm start
 - `/api/pins` & `/api/pins/[id]/vote` - Idempotent reports and confirm, clear, and flag votes
 - `/api/pins/[id]/photo` - Field photo for a visible report
 
+## Privacy contact and usage analytics
+
+The public header links to `/privacy`, where visitors can opt in to usage analytics, turn it off, or send a privacy request. The signed-in dashboard has **Analytics** at `/admin?tab=usage` and **Privacy requests** at `/admin?tab=privacy`. The privacy inbox supports review and displays a reply address when the visitor supplies one. Replies are sent manually by the operator.
+
+A new online map open from a consenting browser contributes one open. A page reload, history restore, or navigation within the same loaded app does not add to that count. The hourly chart uses Malaysia time. Daily, seven-day, and thirty-day totals deduplicate by browser profile across the entire period. Different browsers and profiles can count separately. The dashboard covers recorded opens by opted-in browsers from the day collection starts.
+
+For the Tokyo Supabase deployment, apply the [privacy and usage migration](supabase/migrations/20261226000300_privacy_and_usage.sql) after the earlier migrations. Keep `ARAS_AIR_PRIVACY_ENABLED=false` while configuring the deployment. Set `ARAS_AIR_PRIVACY_OPERATOR` to the operator name for the public notice, configure admin access, the server-side Supabase key, `RATE_LIMIT_SALT`, the trusted `RATE_LIMIT_IP_HEADER`, and `CRON_SECRET`. Verify the Tokyo function configuration and the authenticated `/api/cron/cleanup-privacy` job before enabling collection in production. Vercel schedules cleanup daily at 16:00 UTC (00:00 Malaysia time). Set `ARAS_AIR_PRIVACY_ENABLED=true` and redeploy when ready.
+
+Review the notice and confirm the hosting providers, transfer destinations and retention settings before launch. Keep the notice version and records of the processors and transfer basis for the deployment. Increment `PRIVACY_NOTICE_VERSION` for a material change in analytics processing so browsers are asked for fresh consent. The cleanup job removes opens outside the latest 30 Malaysian calendar days, inactive consent records without retained opens after 30 days, privacy requests after 90 days and expired privacy submission rate-limit records. Pausing new submissions leaves the inbox and cleanup available. [Malaysian cross-border transfer guidance](https://www.pdp.gov.my/en/akta/personal-data-protection-guidelines-on-cross-border-transfer-of-personal-data-cbpdt/)
+
 ## Supabase pin API
 
 For a fresh database, apply `supabase/schema.sql` first. Then apply the [pin API migration](supabase/migrations/20261223000100_harden_pin_api.sql) before deploying the application. An empty zone table supports posting in Nearby reports. To enable the two default corridors, apply the [default-zone migration](supabase/migrations/20261223000200_seed_default_zones.sql) with a database role that can insert zones. It keeps any existing zones with the same slugs.

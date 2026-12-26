@@ -1,5 +1,5 @@
 import { getCategoryMeta, getReportCategory, getReportPresentation, MODE_LABELS } from "./categories";
-import { SAFETY_DISCLAIMER_SHORT } from "./constants";
+import { JPS_INFOBANJIR_NUMBER, SAFETY_DISCLAIMER_SHORT } from "./constants";
 import { translate, type Language } from "./language";
 import { formatMytStamp, getEffectiveStatus } from "./time";
 import type { HazardPin, Zone, ZoneSummaryCounts } from "./types";
@@ -95,7 +95,7 @@ export function buildPlainTextSummary(
     lines.push("");
   }
 
-  lines.push(translate(language, "EMERGENCY: BOMBA/PDRM 999 | APM/NADMA 03-8064 2400 | JPS InfoBanjir 1800-88-8884"));
+  lines.push(translate(language, "EMERGENCY: BOMBA/PDRM 999 | APM/NADMA 03-8064 2400 | JPS InfoBanjir {0}", JPS_INFOBANJIR_NUMBER));
   lines.push(translate(language, "Note: {0}", translate(language, SAFETY_DISCLAIMER_SHORT)));
   lines.push(translate(language, "Live map & offline snapshot: {0}", shareUrl));
 

@@ -23,11 +23,13 @@ interface ReportComposerProps {
   zone: Zone;
   zones: Zone[];
   existingPins: HazardPin[];
+  nowMs: number;
   confirmedCoords: { lat: number; lng: number } | null;
   cooldownRemainingSec: number;
   isSubmitting: boolean;
   onPickOnMap: () => void;
   onSelectZone: (zone: Zone) => void;
+  onViewExistingReport: (pinId: string) => void;
   onSubmit: (input: CreatePinInput) => Promise<void>;
 }
 
@@ -35,11 +37,13 @@ export function ReportComposer({
   zone,
   zones,
   existingPins,
+  nowMs,
   confirmedCoords,
   cooldownRemainingSec,
   isSubmitting,
   onPickOnMap,
   onSelectZone,
+  onViewExistingReport,
   onSubmit,
 }: ReportComposerProps) {
   const { language, t } = useLanguage();
@@ -111,10 +115,10 @@ export function ReportComposer({
     if (!confirmedCoords) return;
     return existingPins.find((p) => {
       if (!canSubmitLocation || p.zoneSlug !== destination || getReportCategory(p.category) !== category) return false;
-      if (getEffectiveStatus(p) !== "active") return false;
+      if (getEffectiveStatus(p, nowMs) !== "active") return false;
       return haversineMeters(confirmedCoords.lat, confirmedCoords.lng, p.lat, p.lng) <= DUPLICATE_RADIUS_METERS;
     });
-  }, [existingPins, category, confirmedCoords, canSubmitLocation, destination]);
+  }, [existingPins, category, confirmedCoords, canSubmitLocation, destination, nowMs]);
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -248,9 +252,15 @@ export function ReportComposer({
       </label>
 
       {nearbyDuplicate && (
-        <p className="report-warning"><AlertTriangle size={16} aria-hidden="true" />
-          {t("A similar report is already active at {0}. You can confirm it from the report list.", nearbyDuplicate.streetName)}
-        </p>
+        <div className="report-warning">
+          <AlertTriangle size={16} aria-hidden="true" />
+          <div>
+            <p>{t("A similar report is already active at {0}.", nearbyDuplicate.streetName)}</p>
+            <button type="button" className="action" onClick={() => onViewExistingReport(nearbyDuplicate.id)}>
+              {t("View existing report")}
+            </button>
+          </div>
+        </div>
       )}
 
       <label>

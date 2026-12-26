@@ -83,6 +83,7 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(request.url);
   if (url.origin === self.location.origin && (url.pathname === "/admin" || url.pathname.startsWith("/admin/"))) return;
+  if (url.origin === self.location.origin && url.pathname === "/privacy") return;
   if (url.origin === self.location.origin && /^\/api\/pins\/[^/]+\/photo$/.test(url.pathname)) return;
 
   // Public OSM tiles use the browser HTTP cache. Offline tiles are stored explicitly.

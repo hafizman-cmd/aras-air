@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { getReportPresentation, PASSABILITY_LABELS } from "@/lib/categories";
 import { AUTO_CLEAR_VOTE_THRESHOLD } from "@/lib/constants";
 import { formatCoords } from "@/lib/geo";
-import { translateLabel } from "@/lib/language";
+import { translateLabel, type Message } from "@/lib/language";
 import { formatMytStamp, formatTtlBadge, getEffectiveStatus, isPinPhotoVisible } from "@/lib/time";
 import type { HazardPin, VoteAction } from "@/lib/types";
 
@@ -17,12 +17,12 @@ interface PinDetailPanelProps {
   photoPreview?: string;
   onPhotoSettled: (id: string) => void;
   votingAction: VoteAction | null;
-  backToNearby: boolean;
+  backLabel: Message;
   onBack: () => void;
   onVote: (pin: HazardPin, action: VoteAction) => void;
 }
 
-export function PinDetailPanel({ pin, nowMs, isOnline, photoPreview, onPhotoSettled, votingAction, backToNearby, onBack, onVote }: PinDetailPanelProps) {
+export function PinDetailPanel({ pin, nowMs, isOnline, photoPreview, onPhotoSettled, votingAction, backLabel, onBack, onVote }: PinDetailPanelProps) {
   const { language, t } = useLanguage();
   const status = getEffectiveStatus(pin, nowMs);
   const { label, tone } = getReportPresentation(pin.category, status, language);
@@ -31,7 +31,7 @@ export function PinDetailPanel({ pin, nowMs, isOnline, photoPreview, onPhotoSett
   return (
     <div className="panel-stack">
       <div className="panel-row">
-        <button type="button" onClick={onBack} className="action"><ArrowLeft size={16} aria-hidden="true" /> {t(backToNearby ? "Nearby reports" : "Reports")}</button>
+        <button type="button" onClick={onBack} className="action"><ArrowLeft size={16} aria-hidden="true" /> {t(backLabel)}</button>
         <span className="report-meta">{ttl.label}</span>
       </div>
       <div>

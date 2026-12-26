@@ -6,17 +6,20 @@ import { getReportPresentation } from "@/lib/categories";
 import { formatAgeShort, formatTtlBadge, getEffectiveStatus } from "@/lib/time";
 import { REPORT_CATEGORIES, type HazardPin, type PinStatus, type ReportCategory } from "@/lib/types";
 
-interface PinListProps {
+interface PinRowsProps {
   pins: HazardPin[];
   selectedPinId: string | null;
+  nowMs: number;
+  onSelectPin: (pinId: string) => void;
+}
+
+interface PinListProps extends PinRowsProps {
   categoryFilter: ReportCategory | "all";
   statusFilter: PinStatus | "all";
   searchQuery: string;
-  nowMs: number;
   onCategoryFilterChange: (cat: ReportCategory | "all") => void;
   onStatusFilterChange: (status: PinStatus | "all") => void;
   onSearchQueryChange: (q: string) => void;
-  onSelectPin: (pinId: string) => void;
 }
 
 export function PinList({
@@ -52,32 +55,39 @@ export function PinList({
         </label>
       </div>
       {pins.length === 0 ? <p className="priority-empty">{t("No matching reports. Try another search or filter.")}</p> : (
-        <ul className="report-list">
-          {pins.map((pin) => {
-            const status = getEffectiveStatus(pin, nowMs);
-            const { label, tone } = getReportPresentation(pin.category, status, language);
-            const ttl = formatTtlBadge(pin, nowMs, language);
-            return (
-              <li key={pin.id}>
-                <button type="button" className="report-row" data-selected={pin.id === selectedPinId} onClick={() => onSelectPin(pin.id)}>
-                  <span className="report-titleline">
-                    <span className="severity-label" data-tone={tone}><span className="severity-dot" data-tone={tone} />{label}</span>
-                    <span className="report-meta">{ttl.label}</span>
-                  </span>
-                  <strong className="report-street">{pin.streetName}</strong>
-                  <span className="report-secondary">{pin.title}</span>
-                  <span className="report-meta">
-                    {pin.zoneSlug === null && t("Outside a zone · ")}
-                    {pin.isPendingSync ? t("Queued for sync") : formatAgeShort(pin.updatedAt, nowMs, language)}
-                    {status === "active" && !!pin.depthCm && ` · ${pin.depthCm} cm`}
-                    {t(" · {0} confirmed", pin.confirmCount)}
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+        <PinRows pins={pins} selectedPinId={selectedPinId} nowMs={nowMs} onSelectPin={onSelectPin} />
       )}
     </div>
+  );
+}
+
+export function PinRows({ pins, selectedPinId, nowMs, onSelectPin }: PinRowsProps) {
+  const { language, t } = useLanguage();
+  return (
+    <ul className="report-list">
+      {pins.map((pin) => {
+        const status = getEffectiveStatus(pin, nowMs);
+        const { label, tone } = getReportPresentation(pin.category, status, language);
+        const ttl = formatTtlBadge(pin, nowMs, language);
+        return (
+          <li key={pin.id}>
+            <button type="button" className="report-row" data-selected={pin.id === selectedPinId} onClick={() => onSelectPin(pin.id)}>
+              <span className="report-titleline">
+                <span className="severity-label" data-tone={tone}><span className="severity-dot" data-tone={tone} />{label}</span>
+                <span className="report-meta">{ttl.label}</span>
+              </span>
+              <strong className="report-street">{pin.streetName}</strong>
+              <span className="report-secondary">{pin.title}</span>
+              <span className="report-meta">
+                {pin.zoneSlug === null && t("Outside a zone · ")}
+                {pin.isPendingSync ? t("Queued for sync") : formatAgeShort(pin.updatedAt, nowMs, language)}
+                {status === "active" && !!pin.depthCm && ` · ${pin.depthCm} cm`}
+                {t(" · {0} confirmed", pin.confirmCount)}
+              </span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

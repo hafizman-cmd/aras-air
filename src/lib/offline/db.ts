@@ -179,7 +179,10 @@ export async function getCachedEmergencyContacts(): Promise<EmergencyContact[]> 
       req.onerror = () => reject(req.error);
     });
     db.close();
-    return items.length > 0 ? items : MALAYSIA_EMERGENCY_CONTACTS;
+    // The bundled contacts take precedence over entries cached by older builds.
+    return items.length > 0
+      ? items.map((item) => MALAYSIA_EMERGENCY_CONTACTS.find((contact) => contact.id === item.id) ?? item)
+      : MALAYSIA_EMERGENCY_CONTACTS;
   } catch {
     return MALAYSIA_EMERGENCY_CONTACTS;
   }

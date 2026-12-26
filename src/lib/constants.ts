@@ -36,6 +36,8 @@ export const NEARBY_REPORT_RADIUS_KM = 20;
 export const AUTO_CLEAR_VOTE_THRESHOLD = 3;
 export const MAX_UPLOAD_BYTES = 1_500_000; // 1.5 MB after compression ceiling (usually ~120-280 KB)
 
+export const JPS_INFOBANJIR_NUMBER = "03-4289 5400";
+
 export const MALAYSIA_EMERGENCY_CONTACTS: EmergencyContact[] = [
   {
     id: "bomba",
@@ -66,8 +68,8 @@ export const MALAYSIA_EMERGENCY_CONTACTS: EmergencyContact[] = [
     id: "jps-infobanjir",
     code: "JPS",
     name: "Public InfoBanjir (JPS Malaysia)",
-    number: "1800-88-8884",
-    channel: "Reference Portal / Helpline",
+    number: JPS_INFOBANJIR_NUMBER,
+    channel: "Reference Portal / Office",
     notes: "Official river levels, rainfall gauges, and flood warning stations.",
     url: "https://publicinfobanjir.water.gov.my",
   },

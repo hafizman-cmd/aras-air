@@ -1,7 +1,8 @@
 "use client";
 
 import { useLanguage } from "@/components/LanguageProvider";
-import { ChevronDown, CircleHelp, MapPin, Plus, Waves } from "lucide-react";
+import { ChevronDown, CircleHelp, MapPin, Plus, ShieldCheck, Waves } from "lucide-react";
+import Link from "next/link";
 import type { RefObject } from "react";
 import type { FeedbackScreen } from "@/lib/feedback";
 import type { FloodMode, Zone } from "@/lib/types";
@@ -71,6 +72,9 @@ export function TopBar({
             <CircleHelp size={20} aria-hidden="true" />
           </button>
           <FeedbackDialog screen={feedbackScreen} isOnline={isOnline} />
+          <Link href="/privacy" prefetch={false} className="action action-quiet icon-action" aria-label={t("Privacy and analytics")} title={t("Privacy and analytics")}>
+            <ShieldCheck size={19} aria-hidden="true" />
+          </Link>
         </div>
       </div>
       <button type="button" className="action action-primary report-action" disabled={reportsLoading} onClick={onOpenComposer}>
