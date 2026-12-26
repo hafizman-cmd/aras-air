@@ -2,9 +2,20 @@ import type { HazardPin, PinStatus } from "./types";
 import { translate, type Language } from "./language";
 
 const MYT_OFFSET_MS = 8 * 60 * 60 * 1000;
+const RECENT_REPORT_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+export function recentReportCutoff(nowMs: number): number {
+  return nowMs - RECENT_REPORT_WINDOW_MS;
+}
 
 export function isActivePublicPin(pin: HazardPin, nowMs: number): boolean {
   return pin.status === "active" && Date.parse(pin.expiresAt) > nowMs;
+}
+
+export function isRecentlyExpiredPin(pin: HazardPin, nowMs: number): boolean {
+  const expiry = Date.parse(pin.expiresAt);
+  return !pin.isPendingSync && getEffectiveStatus(pin, nowMs) === "expired" &&
+    expiry <= nowMs && expiry > recentReportCutoff(nowMs);
 }
 
 export function isPinPhotoVisible(pin: HazardPin, nowMs: number): boolean {

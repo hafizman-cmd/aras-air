@@ -8,7 +8,7 @@ import { checkRateLimit } from "../guardrails/rate-limit";
 import { PIN_PHOTO_MIME_TYPE, sanitizePinPhoto } from "../media/pin-photo";
 import { buildSeedData } from "../seed";
 import { computeZoneSummary } from "../share";
-import { getEffectiveStatus, isPinPhotoVisible } from "../time";
+import { getEffectiveStatus, isActivePublicPin, isPinPhotoVisible, isRecentlyExpiredPin } from "../time";
 import type {
   CreatePinInput,
   CreateZoneInput,
@@ -284,7 +284,7 @@ export class LocalRepository implements DataRepository {
     return (await this.publishZoneFromReports(input, [])).zone;
   }
 
-  async getZonePayload(slug: string): Promise<ZonePayload | null> {
+  async getZonePayload(slug: string, includeRecent = false): Promise<ZonePayload | null> {
     const state = this.getState();
     const zone = state.zones.find((z) => z.slug === slug);
     if (!zone) return null;
@@ -293,6 +293,7 @@ export class LocalRepository implements DataRepository {
     const pins = state.pins
       .filter((p) => p.zoneSlug === slug && p.status !== "hidden")
       .map((p) => withNormalizedStatus(p, nowMs))
+      .filter((p) => !includeRecent || p.status !== "expired" || isRecentlyExpiredPin(p, nowMs))
       .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
 
     return {
@@ -303,11 +304,12 @@ export class LocalRepository implements DataRepository {
     };
   }
 
-  async listPins(zoneSlug?: string | null): Promise<HazardPin[]> {
+  async listPins(zoneSlug?: string | null, includeRecent = false): Promise<HazardPin[]> {
     const state = this.getState();
     const nowMs = Date.now();
     return state.pins
       .filter((p) => zoneSlug === undefined || p.zoneSlug === zoneSlug)
+      .filter((p) => !includeRecent || isActivePublicPin(p, nowMs) || isRecentlyExpiredPin(p, nowMs))
       .map((p) => withNormalizedStatus(p, nowMs))
       .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
   }

@@ -20,8 +20,8 @@ export interface DataRepository {
   listZones(): Promise<Zone[]>;
   getZoneBySlug(slug: string): Promise<Zone | null>;
   createZone(input: CreateZoneInput): Promise<Zone>;
-  getZonePayload(slug: string): Promise<ZonePayload | null>;
-  listPins(zoneSlug?: string | null): Promise<HazardPin[]>;
+  getZonePayload(slug: string, includeRecent?: boolean): Promise<ZonePayload | null>;
+  listPins(zoneSlug?: string | null, includeRecent?: boolean): Promise<HazardPin[]>;
   listAdminReports(): Promise<AdminReport[]>;
   setAdminReportRemoved(id: string, removed: boolean): Promise<boolean>;
   setAdminReportCleared(id: string, cleared: boolean): Promise<boolean>;

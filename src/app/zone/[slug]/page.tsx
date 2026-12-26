@@ -11,7 +11,7 @@ import { getServerLanguage } from "@/lib/server-language";
 import { formatMytStamp } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
-const getZonePayload = cache((slug: string) => getRepository().getZonePayload(slug));
+const getZonePayload = cache((slug: string, includeRecent: boolean) => getRepository().getZonePayload(slug, includeRecent));
 
 export async function generateMetadata({
   params,
@@ -21,7 +21,7 @@ export async function generateMetadata({
   const { slug } = await params;
   const language = await getServerLanguage();
   const t = translate.bind(null, language);
-  const payload = await getZonePayload(slug);
+  const payload = await getZonePayload(slug, true);
 
   if (!payload) {
     return {
@@ -80,7 +80,7 @@ export default async function ZonePage({
   const repo = getRepository();
   const [zones, payload] = await Promise.all([
     repo.listZones(),
-    getZonePayload(slug),
+    getZonePayload(slug, true),
   ]);
 
   if (!payload) {

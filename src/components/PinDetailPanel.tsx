@@ -18,10 +18,12 @@ interface PinDetailPanelProps {
   votingAction: VoteAction | null;
   backLabel: Message;
   onBack: () => void;
+  hasReportDraft: boolean;
+  onReportCurrent: () => void;
   onVote: (pin: HazardPin, action: VoteAction) => void;
 }
 
-export function PinDetailPanel({ pin, nowMs, isOnline, photoPreview, onPhotoSettled, votingAction, backLabel, onBack, onVote }: PinDetailPanelProps) {
+export function PinDetailPanel({ pin, nowMs, isOnline, photoPreview, onPhotoSettled, votingAction, backLabel, onBack, hasReportDraft, onReportCurrent, onVote }: PinDetailPanelProps) {
   const { language, t } = useLanguage();
   const status = getEffectiveStatus(pin, nowMs);
   const { label, tone } = getReportPresentation(pin.category, status, language);
@@ -31,8 +33,9 @@ export function PinDetailPanel({ pin, nowMs, isOnline, photoPreview, onPhotoSett
     <div className="panel-stack">
       <div className="panel-row">
         <button type="button" onClick={onBack} className="action"><ArrowLeft size={16} aria-hidden="true" /> {t(backLabel)}</button>
-        <span className="report-meta">{ttl.label}</span>
+        <span className={ttl.isExpired ? "severity-label" : "report-meta"} data-tone={ttl.isExpired ? "expired" : undefined}>{ttl.label}</span>
       </div>
+      {ttl.isExpired && <p className="priority-empty">{t("Current conditions are unknown.")}</p>}
       <div>
         <div className="report-titleline">
           <span className="severity-label" data-tone={tone}><span className="severity-dot" data-tone={tone} />{label}</span>
@@ -62,20 +65,28 @@ export function PinDetailPanel({ pin, nowMs, isOnline, photoPreview, onPhotoSett
           preview={photoPreview} onSettled={onPhotoSettled} />
           : <p className="report-meta">{t("Reconnect to load field photos.")}</p>
       )}
-      <div className="grid grid-cols-2 gap-2">
-        <button type="button" className="action action-primary" onClick={() => onVote(pin, "confirm")} disabled={votingAction !== null || pin.isPendingSync}>
-          <ThumbsUp size={16} aria-hidden="true" /> {t("Still active ({0})", pin.confirmCount)}
+      {ttl.isExpired ? (
+        <button type="button" className="action action-primary" onClick={onReportCurrent}>
+          {t(hasReportDraft ? "Back to draft" : "Report current conditions")}
         </button>
-        <button type="button" className="action" onClick={() => onVote(pin, "clear")} disabled={votingAction !== null || pin.isPendingSync}>
-          <CheckCircle2 size={16} aria-hidden="true" /> {t("Suggest clearing ({0})", pin.clearedCount)}
-        </button>
-      </div>
-      <p className="report-meta">{t("Moderators review clear votes. Offline votes sync when you reconnect.")}</p>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" className="action action-primary" onClick={() => onVote(pin, "confirm")} disabled={votingAction !== null || pin.isPendingSync}>
+              <ThumbsUp size={16} aria-hidden="true" /> {t("Still active ({0})", pin.confirmCount)}
+            </button>
+            <button type="button" className="action" onClick={() => onVote(pin, "clear")} disabled={votingAction !== null || pin.isPendingSync}>
+              <CheckCircle2 size={16} aria-hidden="true" /> {t("Suggest clearing ({0})", pin.clearedCount)}
+            </button>
+          </div>
+          <p className="report-meta">{t("Moderators review clear votes. Offline votes sync when you reconnect.")}</p>
+        </>
+      )}
       <div className="report-meta grid grid-cols-2 gap-2 border-t border-[var(--line)] pt-2">
         <span><MapPin size={14} aria-hidden="true" /> {formatCoords(pin.lat, pin.lng)}</span>
         <time dateTime={pin.createdAt}>{t("Posted {0}", formatMytStamp(pin.createdAt))}</time>
         <span>{t("Reporter {0}", pin.reporterLabel === "ANON" && language === "ms" ? t("Anonymous") : pin.reporterLabel)}</span>
-        <time dateTime={pin.expiresAt}>{t("Expires {0}", formatMytStamp(pin.expiresAt))}</time>
+        <time dateTime={pin.expiresAt}>{t(ttl.isExpired ? "Expired {0}" : "Expires {0}", formatMytStamp(pin.expiresAt))}</time>
       </div>
     </div>
   );

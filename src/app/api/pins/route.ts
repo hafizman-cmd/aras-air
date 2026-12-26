@@ -7,7 +7,8 @@ import { createPinSchema } from "@/lib/guardrails/validation";
 import { PinPhotoError } from "@/lib/media/pin-photo";
 import { getRepository } from "@/lib/repo";
 import { SupabaseError } from "@/lib/supabase/admin";
-import { isActivePublicPin } from "@/lib/time";
+import { isActivePublicPin, isRecentlyExpiredPin } from "@/lib/time";
+import type { HazardPin } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -31,6 +32,9 @@ async function readPins(request: Request) {
   const repo = getRepository();
   const now = Date.now();
   const generatedAt = new Date(now).toISOString();
+  const includeRecent = url.searchParams.get("recent") === "1";
+  const isVisible = (pin: HazardPin) =>
+    isActivePublicPin(pin, now) || (includeRecent && isRecentlyExpiredPin(pin, now));
   if (url.searchParams.get("nearby") === "1") {
     const latitude = url.searchParams.get("lat")?.trim();
     const longitude = url.searchParams.get("lng")?.trim();
@@ -40,21 +44,21 @@ async function readPins(request: Request) {
       || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
       return NextResponse.json({ message: "Provide a valid map centre." }, { status: 400 });
     }
-    const activePins = (await repo.listPins(null)).filter((pin) => isActivePublicPin(pin, now));
-    const nearbyPins = activePins
+    const visiblePins = (await repo.listPins(null, includeRecent)).filter(isVisible);
+    const nearbyPins = visiblePins
       .map((pin) => ({ pin, distance: haversineMeters(lat, lng, pin.lat, pin.lng) }))
       .filter(({ distance }) => distance <= NEARBY_REPORT_RADIUS_KM * 1000)
-      .sort((a, b) => a.distance - b.distance)
-      .slice(0, 50)
-      .map(({ pin }) => pin);
+      .sort((a, b) => a.distance - b.distance);
+    const active = nearbyPins.filter(({ pin }) => isActivePublicPin(pin, now)).slice(0, 50);
+    const recent = nearbyPins.filter(({ pin }) => isRecentlyExpiredPin(pin, now)).slice(0, 50);
     const selectedId = url.searchParams.get("selected");
-    const selectedPin = selectedId ? activePins.find((pin) => pin.id === selectedId) : undefined;
-    return NextResponse.json({ pins: nearbyPins, selectedPin, generatedAt });
+    const selectedPin = selectedId ? visiblePins.find((pin) => pin.id === selectedId) : undefined;
+    return NextResponse.json({ pins: [...active, ...recent].map(({ pin }) => pin), selectedPin, generatedAt });
   }
 
-  const [pins, zones] = await Promise.all([repo.listPins(zoneSlug), zoneSlug ? [] : repo.listZones()]);
+  const [pins, zones] = await Promise.all([repo.listPins(zoneSlug, includeRecent), zoneSlug ? [] : repo.listZones()]);
   const publishedSlugs = new Set(zones.map(({ slug }) => slug));
-  return NextResponse.json({ pins: pins.filter((pin) => isActivePublicPin(pin, now) &&
+  return NextResponse.json({ pins: pins.filter((pin) => isVisible(pin) &&
     (zoneSlug || pin.zoneSlug === null || publishedSlugs.has(pin.zoneSlug))), generatedAt });
 }
 

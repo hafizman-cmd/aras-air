@@ -23,7 +23,7 @@ import {
 } from "@/lib/offline/db";
 import { flushPendingQueue, pendingPinId, postCreatePin, queueCreatePin, queueVotePin, SubmissionError } from "@/lib/offline/sync-manager";
 import { buildPlainTextSummary, buildZoneShareUrl, computeZoneSummary } from "@/lib/share";
-import { getEffectiveStatus, isPinPhotoVisible } from "@/lib/time";
+import { getEffectiveStatus, isPinPhotoVisible, isRecentlyExpiredPin } from "@/lib/time";
 import type {
   CachedZoneSnapshot,
   CreatePinInput,
@@ -183,7 +183,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
     const load = async () => {
       const version = pinMutationVersion.current;
       try {
-        const response = await fetch(`/api/zones/${encodeURIComponent(activeSlug)}`, {
+        const response = await fetch(`/api/zones/${encodeURIComponent(activeSlug)}?recent=1`, {
           cache: "no-store",
           signal: controller.signal,
         });
@@ -394,8 +394,8 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
   const cooldownRemainingSec = Math.max(0, Math.ceil((cooldownUntilMs - nowMs) / 1000));
 
   const pinsUrl = hasActiveZone
-    ? `/api/pins?nearby=1&lat=${currentMapCenter.lat.toFixed(5)}&lng=${currentMapCenter.lng.toFixed(5)}${selectedPinId && !selectedPinId.startsWith("pending-") ? `&selected=${encodeURIComponent(selectedPinId)}` : ""}`
-    : "/api/pins";
+    ? `/api/pins?recent=1&nearby=1&lat=${currentMapCenter.lat.toFixed(5)}&lng=${currentMapCenter.lng.toFixed(5)}${selectedPinId && !selectedPinId.startsWith("pending-") ? `&selected=${encodeURIComponent(selectedPinId)}` : ""}`
+    : "/api/pins?recent=1";
   useEffect(() => {
     if (!isOnline) return;
     const controller = new AbortController();
@@ -427,11 +427,15 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
     };
   }, [pinsUrl, hasActiveZone, isOnline]);
 
-  const zonePins = useMemo(() => pins.filter((pin) => pin.zoneSlug === zone.slug), [pins, zone.slug]);
-  const nearbyPins = useMemo(() => pins.filter((pin) => pin.zoneSlug === null && (
+  const visiblePins = useMemo(() => pins.filter((pin) => {
+    const status = getEffectiveStatus(pin, nowMs);
+    return status !== "hidden" && (status !== "expired" || isRecentlyExpiredPin(pin, nowMs));
+  }), [pins, nowMs]);
+  const zonePins = useMemo(() => visiblePins.filter((pin) => pin.zoneSlug === zone.slug), [visiblePins, zone.slug]);
+  const nearbyPins = useMemo(() => visiblePins.filter((pin) => pin.zoneSlug === null && (
     pin.id === selectedPinId || haversineMeters(currentMapCenter.lat, currentMapCenter.lng, pin.lat, pin.lng) <= NEARBY_REPORT_RADIUS_KM * 1000
-  )), [pins, currentMapCenter, selectedPinId]);
-  const overviewPins = hasActiveZone ? zonePins : pins;
+  )), [visiblePins, currentMapCenter, selectedPinId]);
+  const overviewPins = hasActiveZone ? zonePins : visiblePins;
   const summary = useMemo(() => computeZoneSummary(overviewPins, nowMs), [overviewPins, nowMs]);
   const topHazard = useMemo(() => overviewPins
     .map((pin) => ({ pin, tone: getReportPresentation(pin.category, getEffectiveStatus(pin, nowMs)).tone }))
@@ -446,9 +450,8 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
   const reportScopePins = showingNearby ? nearbyPins : overviewPins;
   const filteredPins = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return reportScopePins.filter((pin) => {
+    const matches = reportScopePins.filter((pin) => {
       const effectiveStatus = getEffectiveStatus(pin, nowMs);
-      if (effectiveStatus === "hidden") return false;
       if (statusFilter !== "all" && effectiveStatus !== statusFilter) return false;
       if (categoryFilter !== "all" && getReportCategory(pin.category) !== categoryFilter) return false;
       if (q) {
@@ -457,16 +460,19 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
       }
       return true;
     });
+    return statusFilter === "expired"
+      ? matches.sort((a, b) => Date.parse(b.expiresAt) - Date.parse(a.expiresAt))
+      : matches;
   }, [reportScopePins, statusFilter, categoryFilter, searchQuery, nowMs]);
 
-  const mapPins = useMemo(() => statusFilter === "expired" ? filteredPins : filteredPins.filter(
-    (pin) => getEffectiveStatus(pin, nowMs) !== "expired" || pin.id === selectedPinId
-  ), [filteredPins, nowMs, selectedPinId, statusFilter]);
+  const mapPins = useMemo(() => (statusFilter === "expired" ? reportScopePins : filteredPins).filter(
+    (pin) => getEffectiveStatus(pin, nowMs) !== "expired"
+  ), [filteredPins, nowMs, reportScopePins, statusFilter]);
   const groupPins = activeTab === "group" ? mapPins.filter((pin) => reportGroup?.ids.has(pin.id)) : NO_PINS;
 
   const selectedPin = useMemo(
-    () => pins.find((p) => p.id === selectedPinId) ?? null,
-    [pins, selectedPinId]
+    () => visiblePins.find((p) => p.id === selectedPinId) ?? null,
+    [visiblePins, selectedPinId]
   );
 
   useEffect(() => {
@@ -861,6 +867,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
           reportsLoading={loadingZone}
           canBrowseNearby={canBrowseNearby}
           summary={summary}
+          showingRecent={(activeTab === "feed" || activeTab === "nearby") && statusFilter === "expired"}
           topHazard={topHazard}
           pickingLocation={pickingLocation}
           reportLocationStatus={pickedZone
@@ -870,7 +877,18 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
           notice={notice}
           onExpand={() => openPanel("overview")}
           onClose={closePanel}
-          onOpenFeed={() => openPanel("feed")}
+          onOpenFeed={() => {
+            setCategoryFilter("all");
+            setStatusFilter("all");
+            setSearchQuery("");
+            openPanel("feed");
+          }}
+          onOpenRecent={() => {
+            setCategoryFilter("all");
+            setStatusFilter("expired");
+            setSearchQuery("");
+            openPanel("feed");
+          }}
           onOpenNearby={() => {
             setCategoryFilter("all");
             setStatusFilter("all");
@@ -935,6 +953,17 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
               votingAction={votingAction}
               backLabel={({ feed: "Reports", nearby: "Nearby reports", group: "Reports at this spot", report: "Back to draft" } as const)[detailBackTab]}
               onBack={() => setActiveTab(detailBackTab)}
+              hasReportDraft={hasReportDraft}
+              onReportCurrent={() => {
+                if (!hasReportDraft) {
+                  const coords = { lat: selectedPin.lat, lng: selectedPin.lng };
+                  setPickedCoords(coords);
+                  setConfirmedCoords(coords);
+                  setReportZoneSlug(selectedPin.zoneSlug);
+                  setHasReportDraft(true);
+                }
+                openPanel("report");
+              }}
               onVote={(p, action) => void handleVote(p, action)}
             />
           )}

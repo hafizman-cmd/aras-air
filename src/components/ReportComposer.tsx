@@ -291,11 +291,12 @@ export function ReportComposer({
         </label>
       </div>
       <label>
-        <span className="field-label">{t("Report expires after")}</span>
-        <select className="field" value={expiry} onChange={(e) => setTtlMinutes(Number(e.target.value))}>
+        <span className="field-label">{t("Show on live map for")}</span>
+        <select className="field" aria-describedby="report-expiry-help" value={expiry} onChange={(e) => setTtlMinutes(Number(e.target.value))}>
           {ttlOptions.map((option) => <option key={option.minutes} value={option.minutes}>{t("{0} hours", option.minutes / 60)}</option>)}
         </select>
       </label>
+      <p className="report-meta" id="report-expiry-help">{t("After expiry, your report stays in Recent reports for 24 hours.")}</p>
 
       <details className="utility-card report-options">
         <summary>{t("Additional details and photo")}</summary>

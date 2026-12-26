@@ -3,7 +3,7 @@
 import { useLanguage } from "@/components/LanguageProvider";
 import { Search } from "lucide-react";
 import { getReportPresentation } from "@/lib/categories";
-import { formatAgeShort, formatTtlBadge, getEffectiveStatus } from "@/lib/time";
+import { formatAgeShort, formatMytStamp, formatTtlBadge, getEffectiveStatus } from "@/lib/time";
 import { REPORT_CATEGORIES, type HazardPin, type PinStatus, type ReportCategory } from "@/lib/types";
 
 interface PinRowsProps {
@@ -54,7 +54,8 @@ export function PinList({
           </select>
         </label>
       </div>
-      {pins.length === 0 ? <p className="priority-empty">{t("No matching reports. Try another search or filter.")}</p> : (
+      {pins.length === 0 ? <p className="priority-empty">{t(statusFilter === "expired" && categoryFilter === "all" && !searchQuery.trim()
+        ? "No recently expired reports." : "No matching reports. Try another search or filter.")}</p> : (
         <PinRows pins={pins} selectedPinId={selectedPinId} nowMs={nowMs} onSelectPin={onSelectPin} />
       )}
     </div>
@@ -74,16 +75,24 @@ export function PinRows({ pins, selectedPinId, nowMs, onSelectPin }: PinRowsProp
             <button type="button" className="report-row" data-selected={pin.id === selectedPinId} onClick={() => onSelectPin(pin.id)}>
               <span className="report-titleline">
                 <span className="severity-label" data-tone={tone}><span className="severity-dot" data-tone={tone} />{label}</span>
-                <span className="report-meta">{ttl.label}</span>
+                <span className={ttl.isExpired ? "severity-label" : "report-meta"} data-tone={ttl.isExpired ? "expired" : undefined}>{ttl.label}</span>
               </span>
               <strong className="report-street">{pin.streetName}</strong>
               <span className="report-secondary">{pin.title}</span>
-              <span className="report-meta">
-                {pin.zoneSlug === null && t("Outside a zone · ")}
-                {pin.isPendingSync ? t("Queued for sync") : formatAgeShort(pin.updatedAt, nowMs, language)}
-                {status === "active" && !!pin.depthCm && ` · ${pin.depthCm} cm`}
-                {t(" · {0} confirmed", pin.confirmCount)}
-              </span>
+              {ttl.isExpired ? (
+                <span className="report-meta">
+                  <time dateTime={pin.createdAt}>{t("Posted {0}", formatMytStamp(pin.createdAt))}</time>
+                  {" · "}
+                  <time dateTime={pin.expiresAt}>{t("Expired {0}", formatMytStamp(pin.expiresAt))}</time>
+                </span>
+              ) : (
+                <span className="report-meta">
+                  {pin.zoneSlug === null && t("Outside a zone · ")}
+                  {pin.isPendingSync ? t("Queued for sync") : formatAgeShort(pin.updatedAt, nowMs, language)}
+                  {status === "active" && !!pin.depthCm && ` · ${pin.depthCm} cm`}
+                  {t(" · {0} confirmed", pin.confirmCount)}
+                </span>
+              )}
             </button>
           </li>
         );

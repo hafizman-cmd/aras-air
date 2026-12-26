@@ -18,6 +18,7 @@ interface BottomSheetProps {
   reportsLoading: boolean;
   canBrowseNearby: boolean;
   summary: ZoneSummaryCounts;
+  showingRecent: boolean;
   topHazard: HazardPin | undefined;
   pickingLocation: boolean;
   reportLocationStatus: string;
@@ -26,6 +27,7 @@ interface BottomSheetProps {
   onExpand: () => void;
   onClose: () => void;
   onOpenFeed: () => void;
+  onOpenRecent: () => void;
   onOpenNearby: () => void;
   onSelectPin: (pinId: string) => void;
   onFinishPicking: () => void;
@@ -50,6 +52,7 @@ export function BottomSheet({
   reportsLoading,
   canBrowseNearby,
   summary,
+  showingRecent,
   topHazard,
   pickingLocation,
   reportLocationStatus,
@@ -58,6 +61,7 @@ export function BottomSheet({
   onExpand,
   onClose,
   onOpenFeed,
+  onOpenRecent,
   onOpenNearby,
   onSelectPin,
   onFinishPicking,
@@ -69,8 +73,15 @@ export function BottomSheet({
   const contentRef = useRef<HTMLDivElement>(null);
   const showPeek = !expanded || pickingLocation;
   const overviewTitle = hasActiveZone ? PANEL_TITLES.overview : "All reports";
-  const panelTitle = t(pickingLocation ? "Set report location" : showPeek || activeTab === "overview" ? overviewTitle : PANEL_TITLES[activeTab]);
+  const panelTitle = t(pickingLocation ? "Set report location" : showPeek || activeTab === "overview"
+    ? overviewTitle : showingRecent ? "Recent reports" : PANEL_TITLES[activeTab]);
   const priority = topHazard && getReportPresentation(topHazard.category, "active", language);
+  const recentReportsButton = summary.expired > 0 && (
+    <button type="button" className="action w-full" onClick={onOpenRecent}>
+      {t(summary.expired === 1 ? "View 1 recently expired report" : "View {0} recently expired reports", summary.expired)}
+      <ArrowRight size={16} aria-hidden="true" />
+    </button>
+  );
 
   useEffect(() => {
     if (activeTab !== "overview") titleRef.current?.focus({ preventScroll: true });
@@ -137,12 +148,15 @@ export function BottomSheet({
             <ArrowRight size={17} aria-hidden="true" />
           </button>
         ) : (
-          <p className="priority-empty">{t(hasActiveZone ? "No active hazards reported in this zone." : "No active hazards reported.")}</p>
+          <p className="priority-empty">{t(summary.active > 0 ? "No active hazards reported." : hasActiveZone
+            ? "No active reports in this zone." : "No active reports.")}</p>
         )}
+        {!expanded && recentReportsButton}
       </div>
       <div id="dispatch-panel" ref={contentRef} className="sheet-content aras-scroll" hidden={pickingLocation}>
         {activeTab === "overview" && !reportsLoading && (
           <div className="overview-feed">
+            {expanded && recentReportsButton}
             <button type="button" className="action" onClick={onOpenFeed}>
               <List size={17} aria-hidden="true" /> {t("Browse reports")} <span className="report-total">{summary.total}</span>
               <ArrowRight size={16} aria-hidden="true" className="feed-arrow" />

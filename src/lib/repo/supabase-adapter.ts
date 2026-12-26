@@ -4,6 +4,7 @@ import { sanitizePinPhoto } from "../media/pin-photo";
 import { computeZoneSummary } from "../share";
 import { supabaseAdmin } from "../supabase/admin";
 import { uploadPinPhoto } from "../supabase/pin-photos";
+import { isActivePublicPin, isRecentlyExpiredPin, recentReportCutoff } from "../time";
 import type {
   AdminZone,
   CreatePinInput,
@@ -127,19 +128,26 @@ async function pinAlreadySubmitted(key: string) {
   return rows.length > 0;
 }
 
-async function listVisiblePins(zoneFilter?: string): Promise<HazardPin[]> {
-  const query = {
+async function listVisiblePins(zoneFilter: string | undefined, includeRecent: boolean): Promise<HazardPin[]> {
+  const now = Date.now();
+  const query: Record<string, string> = {
     select: PIN_SELECT,
-    status: "eq.active",
-    expires_at: "gt.now",
+    status: includeRecent ? "in.(active,expired)" : "eq.active",
+    expires_at: includeRecent ? `gt.${new Date(recentReportCutoff(now)).toISOString()}` : "gt.now",
     order: "updated_at.desc,id.asc",
   };
-  if (zoneFilter) {
-    const rows = await supabaseAdmin<PinRow[]>("pins", { query: { ...query, zone_id: zoneFilter } });
+  if (zoneFilter) query.zone_id = zoneFilter;
+  if (zoneFilter && !includeRecent) {
+    const rows = await supabaseAdmin<PinRow[]>("pins", { query });
     return rows.map(toPin);
   }
 
-  return (await listPinRows<PinRow>(query)).map(toPin);
+  const pins = (await listPinRows<PinRow>(query)).map(toPin);
+  if (!includeRecent) return pins;
+  return pins.flatMap((pin): HazardPin[] => {
+    if (isRecentlyExpiredPin(pin, now)) return [{ ...pin, status: "expired" }];
+    return isActivePublicPin(pin, now) ? [pin] : [];
+  });
 }
 
 async function listPinRows<T extends PinRow>(query: Record<string, string>): Promise<T[]> {
@@ -235,18 +243,18 @@ export class SupabaseRepository implements DataRepository {
     return (await this.publishZoneFromReports(input, [])).zone;
   }
 
-  async getZonePayload(slug: string): Promise<ZonePayload | null> {
+  async getZonePayload(slug: string, includeRecent = false): Promise<ZonePayload | null> {
     const zone = await this.getZoneBySlug(slug);
     if (!zone) return null;
-    const pins = await listVisiblePins(`eq.${zone.id}`);
+    const pins = await listVisiblePins(`eq.${zone.id}`, includeRecent);
     return { zone, pins, summary: computeZoneSummary(pins), generatedAt: new Date().toISOString() };
   }
 
-  async listPins(zoneSlug?: string | null): Promise<HazardPin[]> {
-    if (zoneSlug === undefined) return listVisiblePins();
-    if (zoneSlug === null) return listVisiblePins("is.null");
+  async listPins(zoneSlug?: string | null, includeRecent = false): Promise<HazardPin[]> {
+    if (zoneSlug === undefined) return listVisiblePins(undefined, includeRecent);
+    if (zoneSlug === null) return listVisiblePins("is.null", includeRecent);
     const zone = await this.getZoneBySlug(zoneSlug);
-    return zone ? listVisiblePins(`eq.${zone.id}`) : [];
+    return zone ? listVisiblePins(`eq.${zone.id}`, includeRecent) : [];
   }
 
   async listAdminReports(): Promise<AdminReport[]> {
