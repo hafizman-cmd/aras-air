@@ -7,7 +7,9 @@ import { getSupabaseAdminRequest } from "./admin";
 const BUCKET = "pin-photos";
 
 export async function uploadPinPhoto(idempotencyKey: string, bytes: Uint8Array<ArrayBuffer>): Promise<string> {
-  const digest = createHash("sha256").update(JSON.stringify(idempotencyKey)).update(bytes).digest("hex");
+  // Only reuse objects from the current hour, well inside the 24-hour orphan grace period.
+  const uploadHour = Math.floor(Date.now() / 3_600_000);
+  const digest = createHash("sha256").update(JSON.stringify([idempotencyKey, uploadHour])).update(bytes).digest("hex");
   const path = `${digest}.webp`;
   try {
     const { url, headers } = getSupabaseAdminRequest(`/storage/v1/object/${BUCKET}/${path}`);
@@ -26,6 +28,23 @@ export async function uploadPinPhoto(idempotencyKey: string, bytes: Uint8Array<A
     console.error("Unable to upload field photo", error);
     throw new PinPhotoError("PHOTO_UPLOAD_FAILED", 503, "The field photo could not be uploaded. Try syncing again shortly.");
   }
+}
+
+export async function deletePinPhotos(paths: string[], signal: AbortSignal): Promise<number> {
+  const { url, headers } = getSupabaseAdminRequest(`/storage/v1/object/${BUCKET}`);
+  headers.set("Content-Type", "application/json");
+  const response = await fetch(url, {
+    method: "DELETE",
+    headers,
+    body: JSON.stringify({ prefixes: paths }),
+    cache: "no-store",
+    redirect: "error",
+    signal,
+  });
+  if (!response.ok) throw new Error(`Unable to delete field photos (HTTP ${response.status})`);
+  const deleted = await response.json();
+  if (!Array.isArray(deleted)) throw new Error("Unexpected Storage delete response");
+  return deleted.length;
 }
 
 export async function downloadPinPhoto(path: string): Promise<ReadableStream<Uint8Array> | null> {

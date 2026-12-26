@@ -29,6 +29,7 @@ export async function supabaseAdmin<T>(path: string, options: {
   query?: Record<string, string>;
   body?: unknown;
   prefer?: string;
+  signal?: AbortSignal;
 } = {}): Promise<T> {
   const { url, headers } = getSupabaseAdminRequest(`/rest/v1/${path}`);
   url.search = new URLSearchParams(options.query).toString();
@@ -45,6 +46,7 @@ export async function supabaseAdmin<T>(path: string, options: {
     headers,
     cache: "no-store",
     redirect: "error",
+    signal: options.signal,
   });
   if (!response.ok) {
     const result = await response.json().catch(() => null);
