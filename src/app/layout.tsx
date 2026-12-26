@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { LanguageProvider } from "@/components/LanguageProvider";
+import { MapAnalytics } from "@/components/MapAnalytics";
 import { PwaRegistrar } from "@/components/PwaRegistrar";
 import { languageTag, manifestPath, translate } from "@/lib/language";
 import { getServerLanguage } from "@/lib/server-language";
@@ -47,6 +48,7 @@ export default async function RootLayout({
       <body>
         <PwaRegistrar />
         <LanguageProvider initialLanguage={language}>{children}</LanguageProvider>
+        {process.env.VERCEL_ENV === "production" && <MapAnalytics />}
       </body>
     </html>
   );
