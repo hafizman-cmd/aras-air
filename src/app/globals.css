@@ -650,22 +650,6 @@ button:disabled { cursor: default; opacity: .55; }
 .admin-tabs a[aria-current] { border-color: var(--accent); color: var(--accent); }
 .admin-review-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); align-items: start; gap: 16px; }
 .admin-card { min-width: 0; padding: clamp(12px, 2.5vw, 20px); border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
-.privacy-page { max-width: 760px; padding-bottom: 40px; }
-.privacy-page h2 { font-size: 18px; font-weight: 710; }
-.privacy-page textarea, .privacy-page input[type="email"], .usage-date input {
-  padding: 8px 10px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  background: var(--surface);
-}
-.usage-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 12px; }
-.usage-summary { display: flex; justify-content: space-between; gap: 8px; font-variant-numeric: tabular-nums; }
-.usage-summary dt { color: var(--muted); font-size: 13px; }
-.usage-summary dd { font-size: 24px; font-weight: 750; }
-.usage-hours { width: 100%; border-collapse: collapse; text-align: start; font-variant-numeric: tabular-nums; }
-.usage-hours th, .usage-hours td { border-bottom: 1px solid var(--line); padding: 6px 8px; text-align: start; }
-.usage-hours td:nth-child(2) { width: 55%; position: relative; isolation: isolate; }
-.usage-bar { position: absolute; inset: 4px auto 4px 4px; z-index: -1; border-radius: 4px; background: var(--accent-soft); }
 .admin-section-title h2 { font-size: 18px; font-weight: 710; }
 .admin-count { padding: 3px 7px; border-radius: 5px; background: var(--accent-soft); color: var(--accent); font-size: 12px; }
 .admin-notice { margin-bottom: 12px; padding: 10px 12px; border-radius: 7px; background: var(--accent-soft); }

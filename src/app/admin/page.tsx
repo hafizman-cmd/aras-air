@@ -1,6 +1,6 @@
 import { Localized } from "@/components/LanguageProvider";
 import { LanguageSwitch } from "@/components/LanguageSwitch";
-import { ArrowLeft, ArrowRight, ChartColumn, CheckCircle2, ClipboardList, Layers, LockKeyhole, MessageSquare, Plus, ShieldCheck } from "lucide-react";
+import { ArrowLeft, ArrowRight, CheckCircle2, ClipboardList, Layers, MessageSquare, Plus, ShieldCheck } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { adminIsConfigured, hasAdminSession } from "@/lib/admin-session";
@@ -12,9 +12,7 @@ import { getServerLanguage } from "@/lib/server-language";
 import { formatMytStamp, getEffectiveStatus } from "@/lib/time";
 import { AdminSignIn, AdminZoneEditor } from "./AdminControls";
 import { AdminFeedbackInbox, type FeedbackSearchParams } from "./AdminFeedbackInbox";
-import { AdminPrivacyInbox } from "./AdminPrivacyInbox";
 import { AdminReportList } from "./AdminReportList";
-import { AdminUsage } from "./AdminUsage";
 import { AdminZoneManagement } from "./AdminZoneManagement";
 import { signOutAdmin } from "./actions";
 
@@ -40,7 +38,7 @@ function AdminHeader({ title }: { title: Message }) {
 }
 
 function AdminNavigation({ current, language, reviewCount = 0, newFeedback }: {
-  current: "zones" | "review" | "feedback" | "usage" | "privacy";
+  current: "zones" | "review" | "feedback";
   language: Language;
   reviewCount?: number;
   newFeedback: number;
@@ -59,14 +57,8 @@ function AdminNavigation({ current, language, reviewCount = 0, newFeedback }: {
           <MessageSquare size={17} aria-hidden="true" /> <Localized message="Feedback" />
           {newFeedback > 0 && <span className="admin-count"><Localized message="{0} new" values={[newFeedback]} /></span>}
         </Link>
-        <Link href="/admin?tab=usage" aria-current={current === "usage" ? "page" : undefined} prefetch={false}>
-          <ChartColumn size={17} aria-hidden="true" /> <Localized message="Analytics" />
-        </Link>
-        <Link href="/admin?tab=privacy" aria-current={current === "privacy" ? "page" : undefined} prefetch={false}>
-          <LockKeyhole size={17} aria-hidden="true" /> <Localized message="Privacy requests" />
-        </Link>
       </nav>
-      {(current === "zones" || current === "review") && (
+      {current !== "feedback" && (
         <Link href="/admin?new=1" className="action action-primary" prefetch={false}>
           <Plus size={17} aria-hidden="true" /> <Localized message="New zone" />
         </Link>
@@ -76,7 +68,7 @@ function AdminNavigation({ current, language, reviewCount = 0, newFeedback }: {
 }
 
 export default async function AdminPage({ searchParams }: {
-  searchParams: Promise<FeedbackSearchParams & { suggestion?: string; report?: string; new?: string; tab?: string; zone?: string; edit?: string; updated?: string; published?: string; assigned?: string; day?: string; error?: string }>;
+  searchParams: Promise<FeedbackSearchParams & { suggestion?: string; report?: string; new?: string; tab?: string; zone?: string; edit?: string; updated?: string; published?: string; assigned?: string }>;
 }) {
   if (!await hasAdminSession()) {
     return (
@@ -102,15 +94,6 @@ export default async function AdminPage({ searchParams }: {
     console.error("Unable to count new app feedback", error);
     return 0;
   });
-  if (params.tab === "usage" || params.tab === "privacy") {
-    return (
-      <main className="admin-page">
-        <AdminHeader title={params.tab === "usage" ? "Analytics" : "Privacy requests"} />
-        <AdminNavigation current={params.tab} language={language} newFeedback={await newFeedbackCount} />
-        {params.tab === "usage" ? <AdminUsage day={params.day} /> : <AdminPrivacyInbox page={params.page} failed={params.error === "1"} />}
-      </main>
-    );
-  }
   if (params.tab === "feedback") {
     return (
       <main className="admin-page">

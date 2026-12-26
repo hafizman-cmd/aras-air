@@ -1,18 +1,8 @@
 {
-  "functions": {
-    "src/app/api/usage/route.ts": { "regions": ["hnd1"] },
-    "src/app/api/privacy-contact/route.ts": { "regions": ["hnd1"] },
-    "src/app/api/cron/cleanup-privacy/route.ts": { "regions": ["hnd1"] },
-    "src/app/admin/page.tsx": { "regions": ["hnd1"] }
-  },
   "crons": [
     {
       "path": "/api/cron/cleanup-photos",
       "schedule": "0 3 * * *"
-    },
-    {
-      "path": "/api/cron/cleanup-privacy",
-      "schedule": "0 16 * * *"
     }
   ]
 }

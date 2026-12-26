@@ -1,7 +1,5 @@
 import { ArasAirApp } from "@/components/ArasAirApp";
-import { AppOpenRecorder } from "@/components/AppOpenRecorder";
 import { MALAYSIA_OVERVIEW } from "@/lib/constants";
-import { getPrivacyOperator } from "@/lib/privacy-server";
 import { getRepository } from "@/lib/repo";
 import { isActivePublicPin } from "@/lib/time";
 
@@ -21,14 +19,11 @@ export default async function HomePage({ searchParams }: {
   );
 
   return (
-    <>
-      {getPrivacyOperator() && <AppOpenRecorder />}
-      <ArasAirApp
-        isHome
-        initialZone={payload?.zone ?? MALAYSIA_OVERVIEW}
-        initialZones={zones}
-        initialPins={pins}
-      />
-    </>
+    <ArasAirApp
+      isHome
+      initialZone={payload?.zone ?? MALAYSIA_OVERVIEW}
+      initialZones={zones}
+      initialPins={pins}
+    />
   );
 }

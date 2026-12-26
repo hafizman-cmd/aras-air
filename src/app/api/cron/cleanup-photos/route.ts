@@ -1,4 +1,4 @@
-import { isAuthorizedCron } from "@/lib/cron-auth";
+import { timingSafeEqual } from "node:crypto";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { deletePinPhotos } from "@/lib/supabase/pin-photos";
 
@@ -9,8 +9,18 @@ export const maxDuration = 60;
 const BATCH_SIZE = 100;
 const responseHeaders = { "Cache-Control": "private, no-store" };
 
+function isAuthorized(request: Request): boolean {
+  const secret = process.env.CRON_SECRET;
+  const authorization = request.headers.get("Authorization");
+  if (!secret?.trim() || !authorization) return false;
+
+  const expected = Buffer.from(`Bearer ${secret}`);
+  const supplied = Buffer.from(authorization);
+  return supplied.length === expected.length && timingSafeEqual(supplied, expected);
+}
+
 export async function GET(request: Request) {
-  if (!isAuthorizedCron(request)) {
+  if (!isAuthorized(request)) {
     return Response.json({ error: "Unauthorized" }, { status: 401, headers: responseHeaders });
   }
 
