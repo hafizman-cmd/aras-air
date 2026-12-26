@@ -1,0 +1,16 @@
+﻿export const malaySteps = {
+  'Start a flood report': ['Buat laporan banjir', 'Pilih Lapor untuk bermula.'],
+  'Find your location': ['Cari lokasi anda', 'Pilih Tandakan pada peta, kemudian Cari lokasi saya.'],
+  'Pin the flooded spot': ['Tandakan lokasi banjir', 'Tandakan kawasan banjir dan pilih Guna lokasi ini.'],
+  'Choose the flood level': ['Pilih paras banjir', 'Pilih banjir paras lutut.'],
+  'Enter the street and details': ['Isi butiran kejadian', 'Masukkan nama jalan, keadaan banjir dan kedalaman air.'],
+  'Set road access': ['Tetapkan akses jalan', 'Pilih Tidak boleh dilalui.'],
+  'Set the report duration': ['Tetapkan tempoh laporan', 'Tetapkan tempoh laporan kepada dua jam.'],
+  'Open additional details': ['Buka butiran tambahan', 'Buka butiran tambahan.'],
+  'Add a detour and notes': ['Isi lencongan dan catatan', 'Nyatakan laluan alternatif jika ada, dan catat keadaan di lokasi.'],
+  'Add your name (optional)': ['Nama pelapor (pilihan)', 'Anda juga boleh masukkan nama.'],
+  'Attach a flood photo': ['Lampirkan foto banjir', 'Pilih Tambah foto dan semak gambar yang dilampirkan.'],
+  'Submit your report': ['Hantar laporan', 'Pilih Hantar laporan.'],
+  'Check the reported access': ['Semak akses jalan', 'Semak status akses jalan dalam laporan.'],
+  'Review the notes and photo': ['Semak catatan dan foto', 'Tatal ke bawah untuk menyemak catatan dan foto.'],
+};
