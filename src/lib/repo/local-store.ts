@@ -2,7 +2,6 @@ import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import { getReportCategory } from "../categories";
-import { AUTO_CLEAR_VOTE_THRESHOLD } from "../constants";
 import { FEEDBACK_PAGE_SIZE, FEEDBACK_SUMMARY_SIZE, type FeedbackEntry, type FeedbackFilters, type FeedbackInbox, type FeedbackReview, type FeedbackSubmission } from "../feedback";
 import { haversineMeters, isPointInZone } from "../geo";
 import { checkRateLimit } from "../guardrails/rate-limit";
@@ -21,9 +20,9 @@ import type {
   ZonePayload,
   ZoneSuggestion,
 } from "../types";
-import type { AdminReport, DataRepository } from "./types";
+import type { AdminReport, CreatePinResult, DataRepository } from "./types";
 
-type LocalPin = HazardPin & { statusBeforeAdminRemoval?: HazardPin["status"] };
+type LocalPin = HazardPin & { idempotencyKey?: string; statusBeforeAdminRemoval?: HazardPin["status"] };
 
 interface LocalPinVote extends PinVote {
   voterHash?: string;
@@ -64,7 +63,7 @@ function loadInitialState(): LocalStoreState {
       const parsed = JSON.parse(raw) as LocalStoreState;
       if (parsed && Array.isArray(parsed.zones) && Array.isArray(parsed.pins)) {
         globalForStore.__arasAirLocalStore = {
-          version: parsed.version || 1,
+          version: 2,
           zones: parsed.zones,
           pins: parsed.pins,
           votes: Array.isArray(parsed.votes) ? parsed.votes : [],
@@ -72,6 +71,17 @@ function loadInitialState(): LocalStoreState {
           feedback: parsed.feedback ?? [],
           recentOutsideReportClients: parsed.recentOutsideReportClients ?? {},
         };
+        if ((parsed.version ?? 1) < 2) {
+          const now = Date.now();
+          for (const pin of parsed.pins) {
+            if (Date.parse(pin.expiresAt) <= now || pin.category === "cleared") continue;
+            if (pin.statusBeforeAdminRemoval === "cleared") pin.statusBeforeAdminRemoval = "active";
+            if (pin.status === "cleared" || (pin.status === "hidden" && !pin.statusBeforeAdminRemoval && (pin.flagCount ?? 0) >= 5)) {
+              pin.status = "active";
+            }
+          }
+          persistState(globalForStore.__arasAirLocalStore);
+        }
         return globalForStore.__arasAirLocalStore;
       }
     }
@@ -81,7 +91,7 @@ function loadInitialState(): LocalStoreState {
 
   const seed = buildSeedData();
   const initial: LocalStoreState = {
-    version: 1,
+    version: 2,
     zones: seed.zones,
     pins: seed.pins,
     votes: [],
@@ -115,6 +125,7 @@ function withNormalizedStatus(pin: LocalPin, nowMs: number = Date.now()): Hazard
     status: getEffectiveStatus(pin, nowMs),
   };
   delete normalized.statusBeforeAdminRemoval;
+  delete normalized.idempotencyKey;
   return normalized;
 }
 
@@ -324,6 +335,18 @@ export class LocalRepository implements DataRepository {
     return true;
   }
 
+  async setAdminReportCleared(id: string, cleared: boolean): Promise<boolean> {
+    const state = this.getState();
+    const pin = state.pins.find((item) => item.id === id);
+    if (!pin || pin.category === "cleared" || !isPinPhotoVisible(pin, Date.now())) return false;
+    const status = cleared ? "cleared" : "active";
+    if (pin.status === status) return true;
+
+    const updated = { ...pin, status, updatedAt: new Date().toISOString() } satisfies LocalPin;
+    writeStoreChanges({ ...state, pins: state.pins.map((item) => item.id === id ? updated : item) });
+    return true;
+  }
+
   async getPinPhoto(id: string | null, actorHash: string) {
     const { retryAfterSec: retryAfter } = checkRateLimit("list_pins", actorHash);
     if (retryAfter > 0 || !id) return { reference: null, retryAfter };
@@ -382,14 +405,16 @@ export class LocalRepository implements DataRepository {
     return assigned.map((pin) => withNormalizedStatus(pin, nowMs));
   }
 
-  async createPin(input: CreatePinInput, clientHash?: string): Promise<{ pin: HazardPin; deduplicated: boolean }> {
+  async createPin(input: CreatePinInput, clientHash?: string): Promise<CreatePinResult> {
+    if (this.getState().pins.some((pin) => pin.idempotencyKey === input.idempotencyKey)) {
+      return { pin: null, deduplicated: true };
+    }
     const photo = input.photoDataUrl == null ? null : await sanitizePinPhoto(input.photoDataUrl);
     const state = this.getState();
 
-    // Idempotent retry protection for offline queue sync.
-    const dup = state.pins.find((p) => p.idempotencyKey === input.idempotencyKey);
-    if (dup) {
-      return { pin: withNormalizedStatus(dup), deduplicated: true };
+    // Another submission can complete while the photo is being processed.
+    if (photo && state.pins.some((pin) => pin.idempotencyKey === input.idempotencyKey)) {
+      return { pin: null, deduplicated: true };
     }
 
     const zone = input.zoneSlug === null
@@ -408,7 +433,7 @@ export class LocalRepository implements DataRepository {
     const expiresIso = new Date(nowMs + input.ttlMinutes * 60_000).toISOString();
     const isCleared = input.category === "cleared";
 
-    const pin: HazardPin = {
+    const pin: LocalPin = {
       id: `pin-${crypto.randomUUID().slice(0, 8)}`,
       zoneId: zone?.id ?? null,
       zoneSlug: zone?.slug ?? null,
@@ -449,23 +474,20 @@ export class LocalRepository implements DataRepository {
   async votePin(
     input: VotePinInput,
     voterHash: string
-  ): Promise<{ pin: HazardPin; vote: PinVote; deduplicated: boolean }> {
+  ): Promise<{ pin: HazardPin; deduplicated: boolean }> {
     const state = this.getState();
 
     const pin = state.pins.find((p) => p.id === input.pinId);
-    if (!pin) {
+    const nowMs = Date.now();
+    if (!pin || !isPinPhotoVisible(pin, nowMs)) {
       throw new Error("PIN_NOT_FOUND: Target report not found.");
     }
 
     const existingVote = state.votes.find((v) => v.pinId === pin.id && v.idempotencyKey === input.idempotencyKey)
       ?? state.votes.find((v) => v.pinId === pin.id && v.voterHash === voterHash && v.action === input.action);
     if (existingVote) {
-      const { id, pinId, action, idempotencyKey, note, createdAt } = existingVote;
-      return { pin: withNormalizedStatus(pin), vote: { id, pinId, action, idempotencyKey, note, createdAt }, deduplicated: true };
+      return { pin: withNormalizedStatus(pin, nowMs), deduplicated: true };
     }
-    if (pin.status === "hidden") throw new Error("PIN_NOT_FOUND: Target report not found.");
-
-    const nowMs = Date.now();
     const nowIso = new Date(nowMs).toISOString();
 
     const vote: PinVote = {
@@ -485,22 +507,10 @@ export class LocalRepository implements DataRepository {
       if (Date.parse(pin.expiresAt) < extended) {
         pin.expiresAt = new Date(extended).toISOString();
       }
-      if (pin.status === "expired") {
-        pin.status = "active";
-      }
     } else if (input.action === "clear") {
       pin.clearedCount += 1;
-      // Mark cleared automatically once clear votes hit threshold and outnumber confirms
-      // or strictly exceed half of confirms with at least AUTO_CLEAR_VOTE_THRESHOLD votes.
-      if (
-        pin.clearedCount >= AUTO_CLEAR_VOTE_THRESHOLD &&
-        pin.clearedCount >= Math.ceil(pin.confirmCount * 0.6)
-      ) {
-        pin.status = "cleared";
-      }
     } else {
       pin.flagCount = (pin.flagCount ?? 0) + 1;
-      if (pin.flagCount >= 5) pin.status = "hidden";
     }
 
     pin.updatedAt = nowIso;
@@ -510,6 +520,6 @@ export class LocalRepository implements DataRepository {
     state.votes.push({ ...vote, voterHash });
     persistState(state);
 
-    return { pin: withNormalizedStatus(pin, nowMs), vote, deduplicated: false };
+    return { pin: withNormalizedStatus(pin, nowMs), deduplicated: false };
   }
 }

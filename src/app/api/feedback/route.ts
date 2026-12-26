@@ -8,7 +8,7 @@ import { hashActor, supabaseAdmin } from "@/lib/supabase/admin";
 const MAX_BODY_BYTES = 12_000;
 
 const feedbackSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   kind: z.custom<FeedbackKind>((value) => typeof value === "string" && Object.hasOwn(feedbackKinds, value)),
   category: z.custom<FeedbackCategory>((value) => typeof value === "string" && Object.hasOwn(feedbackCategories, value)).nullable(),
   issue: z.custom<FeedbackIssue>((value) => typeof value === "string" && Object.hasOwn(feedbackIssues, value)).nullable(),

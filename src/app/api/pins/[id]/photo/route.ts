@@ -14,7 +14,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   try {
     const { id } = await context.params;
     const supabase = usesSupabase();
-    const pinId = supabase && !z.string().uuid().safeParse(id).success ? null : id;
+    const pinId = supabase && !z.guid().safeParse(id).success ? null : id;
     const actorHash = supabase ? hashActor(request) : hashClientIdentifier(request);
     const lookupStart = performance.now();
     const { reference, retryAfter } = await getRepository().getPinPhoto(pinId, actorHash);

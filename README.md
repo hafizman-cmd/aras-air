@@ -20,6 +20,10 @@ Set `ADMIN_PASSWORD` to a unique password of at least 16 characters. In producti
 
 Restart or redeploy after changing either setting, then open `/admin` and sign in again. Signed sessions last eight hours across instances and restarts. Changing either credential invalidates existing sessions. Signing out clears the cookie in the current browser.
 
+Before deploying, apply the [report moderation and admin sign-in migration](supabase/migrations/20261227000200_harden_report_moderation_and_admin_login.sql). Production sign-in requires the Supabase provider, `RATE_LIMIT_SALT`, and an ingress that supplies a trusted client IP. The database shares each IP's eight-attempt limit across instances for ten minutes. Set `RATE_LIMIT_IP_HEADER=x-vercel-forwarded-for` on Vercel. Other hosts must configure a header overwritten by their ingress. Public reports continue to work independently of the admin sign-in limit.
+
+The **Review** tab lists active warnings with clear votes or flags. Moderators can clear a warning, reopen it, or remove it from the map. Votes update the report's counts. The migration restores unexpired warnings suppressed by the old vote thresholds and preserves explicit admin removals.
+
 Use **Zone suggestions** to review the pins behind a suggestion, or choose **Start zone** under **Reports outside zones** to begin from any report. Adjust the area, choose which active reports to include, and publish the zone. **New zone** publishes an area directly. Dismissing a suggestion keeps its reports on the public map.
 
 For Supabase, apply the [zone publishing migration](supabase/migrations/20261223000400_publish_zone.sql) after the pin API migration and before deploying the app. It enables **New zone**, **Start zone**, and `POST /api/zones`. Automatic suggestions are available with the local data provider.
@@ -105,10 +109,10 @@ vote 100 confirm confirm-other | jq '{deduplicated, count: .pin.confirmCount}'
 # A fresh actor receives 429 and Retry-After on request 16.
 for i in {1..16}; do vote 101 confirm "burst-$i" -i; echo; done
 
-# The fifth distinct flag reports hidden. The public feed no longer includes the pin.
-for i in {1..5}; do vote "$i" flag "flag-$i" | jq '.pin | {status, flagCount}'; done
+# A flag is recorded for moderators and the warning stays public.
+vote 100 flag flag-smoke | jq -e '.pin.status == "active" and .pin.flagCount == 1'
 curl -fsS "$base/api/pins" -H 'X-Aras-Test-IP: 192.0.2.100' \
-  | jq -e --arg pin "$pin" 'all(.pins[]; .id != $pin)'
+  | jq -e --arg pin "$pin" 'any(.pins[]; .id == $pin and (has("idempotencyKey") | not))'
 ```
 
 ## Documentation

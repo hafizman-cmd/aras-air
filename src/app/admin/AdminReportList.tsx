@@ -28,19 +28,19 @@ function ReportRow({ report, nowMs, outsideZones }: {
   outsideZones: boolean;
 }) {
   const { t } = useLanguage();
-  const [confirming, setConfirming] = useState(false);
+  const [confirming, setConfirming] = useState<"remove" | "clear" | null>(null);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<Message>();
   const status = getEffectiveStatus(report, nowMs);
   const statusLabel = status === "cleared" ? "Cleared" : status === "expired" ? "Expired" : "Active";
 
-  function setRemoved(removed: boolean) {
+  function review(change: { removed: boolean } | { cleared: boolean }) {
     setError(undefined);
     startTransition(async () => {
       try {
-        const result = await moderateAdminReport({ id: report.id, removed });
+        const result = await moderateAdminReport({ id: report.id, ...change });
         if ("error" in result) setError(result.error);
-        else setConfirming(false);
+        else setConfirming(null);
       } catch {
         setError("Could not update the report. Try again.");
       }
@@ -56,6 +56,9 @@ function ReportRow({ report, nowMs, outsideZones }: {
           <p className="report-meta" aria-live="polite">
             {t(report.adminRemoved ? "Removed from public map" : statusLabel)} · {formatMytStamp(report.createdAt)}
           </p>
+          {((report.flagCount ?? 0) > 0 || report.clearedCount > 0) && (
+            <p className="report-meta">{t("{0} clear votes, {1} flags", report.clearedCount, report.flagCount ?? 0)}</p>
+          )}
         </div>
         <div className="admin-actions">
           {outsideZones && !report.adminRemoved && (
@@ -63,19 +66,31 @@ function ReportRow({ report, nowMs, outsideZones }: {
               href={`/admin?report=${encodeURIComponent(report.id)}`}>{t("Start zone")}</Link>
           )}
           {report.adminRemoved ? (
-            <button type="button" className="action" disabled={pending} onClick={() => setRemoved(false)}>{t("Restore report")}</button>
+            <button type="button" className="action" disabled={pending} onClick={() => review({ removed: false })}>{t("Restore report")}</button>
           ) : (
-            <button type="button" className="action" disabled={pending || confirming}
-              onClick={() => { setConfirming(true); setError(undefined); }}>{t("Remove from public map")}</button>
+            <>
+              {report.category !== "cleared" && Date.parse(report.expiresAt) > nowMs && (status === "active" || status === "cleared") && (
+                <button type="button" className="action" disabled={pending || confirming !== null}
+                  onClick={() => {
+                    if (status === "cleared") review({ cleared: false });
+                    else { setConfirming("clear"); setError(undefined); }
+                  }}>{t(status === "active" ? "Clear warning" : "Reopen warning")}</button>
+              )}
+              <button type="button" className="action" disabled={pending || confirming !== null}
+                onClick={() => { setConfirming("remove"); setError(undefined); }}>{t("Remove from public map")}</button>
+            </>
           )}
         </div>
       </div>
       {confirming && !report.adminRemoved && (
         <div className="panel-stack mt-2">
-          <p className="report-meta">{t("Remove this report from the public map? You can restore it later.")}</p>
+          <p className="report-meta">{t(confirming === "clear" ? "Mark this warning as cleared?" : "Remove this report from the public map? You can restore it later.")}</p>
           <div className="flex flex-wrap gap-2">
-            <button type="button" className="action action-primary" disabled={pending} onClick={() => setRemoved(true)}>{t("Confirm removal")}</button>
-            <button type="button" className="action" disabled={pending} onClick={() => { setConfirming(false); setError(undefined); }}>{t("Cancel")}</button>
+            <button type="button" className="action action-primary" disabled={pending}
+              onClick={() => review(confirming === "clear" ? { cleared: true } : { removed: true })}>
+              {t(confirming === "clear" ? "Confirm clearing" : "Confirm removal")}
+            </button>
+            <button type="button" className="action" disabled={pending} onClick={() => { setConfirming(null); setError(undefined); }}>{t("Cancel")}</button>
           </div>
         </div>
       )}

@@ -9,14 +9,13 @@ import type {
   CreatePinInput,
   CreateZoneInput,
   HazardPin,
-  PinVote,
   VotePinInput,
   Zone,
   ZonePayload,
   ZonePinHandling,
   ZoneSuggestion,
 } from "../types";
-import type { AdminReport, DataRepository } from "./types";
+import type { AdminReport, CreatePinResult, DataRepository } from "./types";
 
 interface ZoneRow {
   id: string;
@@ -63,25 +62,15 @@ interface PinRow {
   cleared_count: number;
   flag_count: number;
   last_confirmed_at: string;
-  idempotency_key: string;
   created_at: string;
   updated_at: string;
-}
-
-interface VoteRow {
-  id: string;
-  pin_id: string;
-  action: PinVote["action"];
-  idempotency_key: string;
-  note: string;
-  created_at: string;
 }
 
 const PIN_SELECT = [
   "id", "zone_id", "zone:zones(slug)", "mode", "category", "title", "street_name",
   "note", "detour_note", "depth_cm", "passability", "lat", "lng", "reporter_label",
   "has_photo", "ttl_minutes", "expires_at", "status", "confirm_count",
-  "cleared_count", "flag_count", "last_confirmed_at", "idempotency_key", "created_at", "updated_at",
+  "cleared_count", "flag_count", "last_confirmed_at", "created_at", "updated_at",
 ].join(",");
 
 function toZone(row: ZoneRow): Zone {
@@ -126,17 +115,16 @@ function toPin(row: PinRow): HazardPin {
     clearedCount: row.cleared_count,
     flagCount: row.flag_count,
     lastConfirmedAt: row.last_confirmed_at,
-    idempotencyKey: row.idempotency_key,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
 }
 
-async function findPinByKey(key: string) {
-  const [pin] = await supabaseAdmin<PinRow[]>("pins", {
-    query: { select: PIN_SELECT, idempotency_key: `eq.${key}` },
+async function pinAlreadySubmitted(key: string) {
+  const rows = await supabaseAdmin<{ id: string }[]>("pins", {
+    query: { select: "id", idempotency_key: `eq.${key}`, limit: "1" },
   });
-  return pin;
+  return rows.length > 0;
 }
 
 async function listVisiblePins(zoneFilter?: string): Promise<HazardPin[]> {
@@ -276,6 +264,12 @@ export class SupabaseRepository implements DataRepository {
     });
   }
 
+  async setAdminReportCleared(id: string, cleared: boolean): Promise<boolean> {
+    return supabaseAdmin<boolean>("rpc/set_admin_report_cleared", {
+      body: { p_pin_id: id, p_cleared: cleared },
+    });
+  }
+
   async getPinPhoto(id: string | null, actorHash: string) {
     return supabaseAdmin<{ reference: string | null; retryAfter: number }>("rpc/get_visible_pin_photo", {
       body: { p_pin_id: id, p_actor_hash: actorHash },
@@ -320,9 +314,8 @@ export class SupabaseRepository implements DataRepository {
     throw new Error("NOT_IMPLEMENTED: Implement assignUnzonedReports for Supabase.");
   }
 
-  async createPin(input: CreatePinInput, clientHash?: string): Promise<{ pin: HazardPin; deduplicated: boolean }> {
-    const existing = await findPinByKey(input.idempotencyKey);
-    if (existing) return { pin: toPin(existing), deduplicated: true };
+  async createPin(input: CreatePinInput, clientHash?: string): Promise<CreatePinResult> {
+    if (await pinAlreadySubmitted(input.idempotencyKey)) return { pin: null, deduplicated: true };
 
     const zone = input.zoneSlug === null
       ? (await this.listZones()).filter((candidate) => isPointInZone(input, candidate))
@@ -366,19 +359,14 @@ export class SupabaseRepository implements DataRepository {
         source_hash: clientHash ?? null,
       },
     });
-    if (inserted) return { pin: toPin(inserted), deduplicated: false };
-
-    // A simultaneous insert can win after the initial lookup.
-    const winner = await findPinByKey(input.idempotencyKey);
-    if (!winner) throw new Error("Unable to resolve duplicate report");
-    return { pin: toPin(winner), deduplicated: true };
+    return inserted ? { pin: toPin(inserted), deduplicated: false } : { pin: null, deduplicated: true };
   }
 
   async votePin(
     input: VotePinInput,
     voterHash: string
-  ): Promise<{ pin: HazardPin; vote: PinVote; deduplicated: boolean }> {
-    const result = await supabaseAdmin<{ pin: PinRow; vote: VoteRow; deduplicated: boolean } | null>("rpc/record_pin_vote", {
+  ): Promise<{ pin: HazardPin; deduplicated: boolean }> {
+    const result = await supabaseAdmin<{ pin: PinRow; deduplicated: boolean } | null>("rpc/record_pin_vote", {
       body: {
         p_pin_id: input.pinId,
         p_action: input.action,
@@ -389,18 +377,6 @@ export class SupabaseRepository implements DataRepository {
     });
     if (!result) throw new Error("PIN_NOT_FOUND: No available report for this vote.");
 
-    const { pin, vote, deduplicated } = result;
-    return {
-      pin: toPin(pin),
-      vote: {
-        id: vote.id,
-        pinId: vote.pin_id,
-        action: vote.action,
-        idempotencyKey: vote.idempotency_key,
-        note: vote.note,
-        createdAt: vote.created_at,
-      },
-      deduplicated,
-    };
+    return { pin: toPin(result.pin), deduplicated: result.deduplicated };
   }
 }

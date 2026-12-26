@@ -123,7 +123,6 @@ export default async function AdminPage({ searchParams }: {
   const outsideReports = adminReports.filter((pin) => pin.zoneSlug === null);
   const sourceReport = !editing ? unzoned.find((pin) => pin.id === params.report) : undefined;
   const supportingReports = sourceReport ? unzoned : (editing?.reportIds ?? []).flatMap((id) => reportsById.get(id) ?? []);
-  const reports = supportingReports.map((report) => ({ ...report, photoDataUrl: null, idempotencyKey: "" }));
   const editZone = canManageZones ? zoneDirectory.find((zone) => zone.id === params.edit) : undefined;
   const editorOpen = !!(editZone || editing || sourceReport || params.new === "1");
   const reviewing = params.tab === "review" || !!(params.suggestion || params.report);
@@ -134,7 +133,10 @@ export default async function AdminPage({ searchParams }: {
   const manualCount = params.assigned && /^\d{1,3}$/.test(params.assigned) ? Number(params.assigned) : 0;
   const assignedCount = publishedReview?.status === "published" ? publishedReview.assignedCount : manualCount;
   const nowMs = Date.now();
-  const reviewCount = pending.length + unzoned.filter((report) => getEffectiveStatus(report, nowMs) === "active").length;
+  const reportedWarnings = pins.filter((pin) => getEffectiveStatus(pin, nowMs) === "active" &&
+    (pin.clearedCount > 0 || (pin.flagCount ?? 0) > 0));
+  const reviewCount = pending.length + unzoned.filter((report) => getEffectiveStatus(report, nowMs) === "active").length +
+    reportedWarnings.filter((pin) => pin.zoneSlug !== null).length;
   const reportCounts = new Map<string, number>();
   for (const report of adminReports) {
     if (report.zoneSlug !== null) reportCounts.set(report.zoneSlug, (reportCounts.get(report.zoneSlug) ?? 0) + 1);
@@ -164,7 +166,7 @@ export default async function AdminPage({ searchParams }: {
             <h2 id="zone-editor-title"><Localized message={editZone ? "Edit zone details" : editing ? "Review suggestion" : sourceReport ? "New zone from report" : "New zone"} /></h2>
             {sourceReport && <p className="report-secondary"><Localized message="Starting from {0}." values={[sourceReport.streetName]} /></p>}
           </div>
-          <AdminZoneEditor key={editZone?.id ?? editing?.id ?? sourceReport?.id ?? "manual"} zones={zones} baseZone={baseZone} editZone={editZone} suggestion={editing} sourceReport={sourceReport ? { id: sourceReport.id, lat: sourceReport.lat, lng: sourceReport.lng, mode: sourceReport.mode } : undefined} reports={reports} nowMs={nowMs} />
+          <AdminZoneEditor key={editZone?.id ?? editing?.id ?? sourceReport?.id ?? "manual"} zones={zones} baseZone={baseZone} editZone={editZone} suggestion={editing} sourceReport={sourceReport ? { id: sourceReport.id, lat: sourceReport.lat, lng: sourceReport.lng, mode: sourceReport.mode } : undefined} reports={supportingReports} nowMs={nowMs} />
         </section>
       ) : (
         <>
@@ -177,6 +179,12 @@ export default async function AdminPage({ searchParams }: {
           )}
           {reviewing ? (
             <div className="admin-review-grid">
+              {reportedWarnings.length > 0 && (
+                <section className="admin-card panel-stack" aria-labelledby="reported-warnings">
+                  <h2 id="reported-warnings"><Localized message="Warnings with clear votes or flags" /></h2>
+                  <AdminReportList reports={reportedWarnings} nowMs={nowMs} />
+                </section>
+              )}
               <section className="admin-card panel-stack" aria-labelledby="zone-suggestions">
                 <div className="admin-section-title">
                   <h2 id="zone-suggestions"><Localized message="Zone suggestions" /></h2>

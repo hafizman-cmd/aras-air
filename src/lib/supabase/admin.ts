@@ -58,16 +58,18 @@ export async function supabaseAdmin<T>(path: string, options: {
   return response.json() as Promise<T>;
 }
 
+export function trustedClientAddress(headers: Pick<Headers, "get">, header = process.env.RATE_LIMIT_IP_HEADER?.trim()): string | null {
+  // The ingress must overwrite this header and supply a single client address.
+  const address = header ? headers.get(header)?.trim() ?? "" : "";
+  const version = address.includes("%") ? 0 : isIP(address);
+  return version === 6
+    ? new URL(`http://[${address}]/`).hostname
+    : version === 4 ? address : null;
+}
+
 export function hashActor(request: Request): string {
   const salt = process.env.RATE_LIMIT_SALT;
   if (!salt?.trim()) throw new Error("Missing RATE_LIMIT_SALT");
 
-  // The ingress must overwrite this header and supply a single client address.
-  const header = process.env.RATE_LIMIT_IP_HEADER;
-  const address = header ? request.headers.get(header)?.trim() ?? "" : "";
-  const version = address.includes("%") ? 0 : isIP(address);
-  const actor = version === 6
-    ? new URL(`http://[${address}]/`).hostname
-    : version === 4 ? address : "shared";
-  return createHmac("sha256", salt).update(actor).digest("hex");
+  return createHmac("sha256", salt).update(trustedClientAddress(request.headers) ?? "shared").digest("hex");
 }

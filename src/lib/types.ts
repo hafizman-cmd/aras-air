@@ -78,7 +78,6 @@ export interface HazardPin {
   clearedCount: number;
   flagCount?: number;
   lastConfirmedAt: string;
-  idempotencyKey: string;
   createdAt: string;
   updatedAt: string;
   /** Client-only flag indicating this pin is queued locally awaiting sync */

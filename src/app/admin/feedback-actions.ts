@@ -10,7 +10,7 @@ import { getRepository } from "@/lib/repo";
 export type FeedbackReviewResult = { message: Message; saved: boolean } | null;
 
 const reviewSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   version: z.coerce.number().int().positive().safe(),
   status: z.custom<FeedbackStatus>((value) => typeof value === "string" && Object.hasOwn(feedbackStatuses, value)),
   adminNote: z.string().trim().max(FEEDBACK_NOTE_LIMIT).refine((value) => !value.includes("\0")),

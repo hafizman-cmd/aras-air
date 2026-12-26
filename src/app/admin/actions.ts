@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { adminIsConfigured, endAdminSession, hasAdminSession, startAdminSession, verifyAdminPassword } from "@/lib/admin-session";
-import { checkRateLimit } from "@/lib/guardrails/rate-limit";
+import { limitAdminLogin } from "@/lib/guardrails/admin-login-rate-limit";
 import { createZoneSchema } from "@/lib/guardrails/validation";
 import type { Message } from "@/lib/language";
 import { getRepository } from "@/lib/repo";
@@ -18,7 +18,7 @@ const publicationSchema = z.object({
   reportIds: z.array(z.string().min(1).max(100)).max(500),
 });
 
-const zoneIdSchema = z.string().uuid();
+const zoneIdSchema = z.guid();
 const zoneMutationSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("edit"),
@@ -39,22 +39,26 @@ const zoneMutationSchema = z.discriminatedUnion("action", [
 
 export type ZoneMutationInput = z.input<typeof zoneMutationSchema>;
 
-const reportModerationSchema = z.object({
-  id: z.string().regex(/^[a-zA-Z0-9-]{1,100}$/),
-  removed: z.boolean(),
-});
+const reportId = z.string().regex(/^[a-zA-Z0-9-]{1,100}$/);
+const reportModerationSchema = z.union([
+  z.object({ id: reportId, removed: z.boolean() }).strict(),
+  z.object({ id: reportId, cleared: z.boolean() }).strict(),
+]);
 
 export async function moderateAdminReport(input: unknown): Promise<{ saved: true } | { error: Message }> {
   if (!await hasAdminSession()) return { error: "Your admin session has expired. Sign in again to manage reports." };
   const parsed = reportModerationSchema.safeParse(input);
   if (!parsed.success) return { error: "This report is no longer available." };
-  const { id, removed } = parsed.data;
+  const { id } = parsed.data;
   const repo = getRepository();
   if (repo instanceof SupabaseRepository && !zoneIdSchema.safeParse(id).success) {
     return { error: "This report is no longer available." };
   }
   try {
-    if (!await repo.setAdminReportRemoved(id, removed)) return { error: "This report is no longer available." };
+    const changed = "removed" in parsed.data
+      ? await repo.setAdminReportRemoved(id, parsed.data.removed)
+      : await repo.setAdminReportCleared(id, parsed.data.cleared);
+    if (!changed) return { error: "This report is no longer available." };
   } catch (error) {
     console.error("Admin report moderation failed", error);
     return { error: "Could not update the report. Try again." };
@@ -117,8 +121,12 @@ export async function signInAdmin(_previous: string, formData: FormData): Promis
   if (!adminIsConfigured()) return "Admin sign-in is unavailable. Contact the site operator.";
   const password = z.string().min(1).max(1024).safeParse(formData.get("password"));
   if (!password.success) return "Enter the admin password.";
-  const limit = checkRateLimit("admin_login", "operator");
-  if (!limit.allowed) return `Too many sign-in attempts. Try again in ${Math.ceil(limit.retryAfterSec / 60)} minutes.`;
+  const retryAfter = await limitAdminLogin().catch((error: unknown) => {
+    console.error("Admin sign-in rate limit failed", error);
+    return null;
+  });
+  if (retryAfter === null) return "Admin sign-in is unavailable. Contact the site operator.";
+  if (retryAfter > 0) return `Too many sign-in attempts. Try again in ${Math.ceil(retryAfter / 60)} minutes.`;
   if (!verifyAdminPassword(password.data)) return "The admin password is incorrect.";
   await startAdminSession();
   redirect("/admin");

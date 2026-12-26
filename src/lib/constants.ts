@@ -33,7 +33,6 @@ export const PDPA_NOTICE =
 export const CLIENT_COOLDOWN_MS = 30_000;
 export const DUPLICATE_RADIUS_METERS = 40;
 export const NEARBY_REPORT_RADIUS_KM = 20;
-export const AUTO_CLEAR_VOTE_THRESHOLD = 3;
 export const MAX_UPLOAD_BYTES = 1_500_000; // 1.5 MB after compression ceiling (usually ~120-280 KB)
 
 export const JPS_INFOBANJIR_NUMBER = "03-4289 5400";

@@ -1,6 +1,6 @@
 /* Aras Air Service Worker - offline app shell, API cache, and corridor tile cache. */
-const SHELL_CACHE = "aras-air-shell-v1";
-const API_CACHE = "aras-air-api-v1";
+const SHELL_CACHE = "aras-air-shell-v2";
+const API_CACHE = "aras-air-api-v2";
 const TILE_CACHE = "aras-air-tiles-v1";
 
 const OFFLINE_PAGE = `<!doctype html>

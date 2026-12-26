@@ -4,7 +4,6 @@ import { useLanguage } from "@/components/LanguageProvider";
 import { ArrowLeft, CheckCircle2, CornerUpRight, MapPin, ThumbsUp } from "lucide-react";
 import { useEffect, useState } from "react";
 import { getReportPresentation, PASSABILITY_LABELS } from "@/lib/categories";
-import { AUTO_CLEAR_VOTE_THRESHOLD } from "@/lib/constants";
 import { formatCoords } from "@/lib/geo";
 import { translateLabel, type Message } from "@/lib/language";
 import { formatMytStamp, formatTtlBadge, getEffectiveStatus, isPinPhotoVisible } from "@/lib/time";
@@ -68,10 +67,10 @@ export function PinDetailPanel({ pin, nowMs, isOnline, photoPreview, onPhotoSett
           <ThumbsUp size={16} aria-hidden="true" /> {t("Still active ({0})", pin.confirmCount)}
         </button>
         <button type="button" className="action" onClick={() => onVote(pin, "clear")} disabled={votingAction !== null || pin.isPendingSync}>
-          <CheckCircle2 size={16} aria-hidden="true" /> {t("Mark cleared ({0})", pin.clearedCount)}
+          <CheckCircle2 size={16} aria-hidden="true" /> {t("Suggest clearing ({0})", pin.clearedCount)}
         </button>
       </div>
-      <p className="report-meta">{t("At least {0} clear votes are required to clear a report. Votes made offline sync when you reconnect.", AUTO_CLEAR_VOTE_THRESHOLD)}</p>
+      <p className="report-meta">{t("Moderators review clear votes. Offline votes sync when you reconnect.")}</p>
       <div className="report-meta grid grid-cols-2 gap-2 border-t border-[var(--line)] pt-2">
         <span><MapPin size={14} aria-hidden="true" /> {formatCoords(pin.lat, pin.lng)}</span>
         <time dateTime={pin.createdAt}>{t("Posted {0}", formatMytStamp(pin.createdAt))}</time>

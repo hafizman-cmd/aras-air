@@ -21,7 +21,7 @@ import {
   listPendingActions,
   listZoneSnapshots,
 } from "@/lib/offline/db";
-import { flushPendingQueue, postCreatePin, queueCreatePin, queueVotePin, SubmissionError } from "@/lib/offline/sync-manager";
+import { flushPendingQueue, pendingPinId, postCreatePin, queueCreatePin, queueVotePin, SubmissionError } from "@/lib/offline/sync-manager";
 import { buildPlainTextSummary, buildZoneShareUrl, computeZoneSummary } from "@/lib/share";
 import { getEffectiveStatus, isPinPhotoVisible } from "@/lib/time";
 import type {
@@ -192,8 +192,8 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
         if (controller.signal.aborted || activeZoneRef.current !== activeSlug || version !== pinMutationVersion.current) return;
         setPins((prev) => {
           const retained = prev.filter((pin) => !isOnline || pin.zoneSlug !== activeSlug || pin.isPendingSync);
-          const keys = new Set(retained.map((pin) => pin.idempotencyKey));
-          return [...retained, ...data.pins.filter((pin) => !keys.has(pin.idempotencyKey))];
+          const ids = new Set(retained.map((pin) => pin.id));
+          return [...retained, ...data.pins.filter((pin) => !ids.has(pin.id))];
         });
       } catch {
         // The existing offline refresh can restore a saved corridor snapshot.
@@ -236,11 +236,11 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
     if (savedSnap && !navigator.onLine) setPins(savedSnap.pins);
     if (savedZones.length && !navigator.onLine) {
       setPins((prev) => {
-        const reports = new Map(prev.map((pin) => [pin.idempotencyKey, pin]));
+        const reports = new Map(prev.map((pin) => [pin.id, pin]));
         for (const { pins } of savedZones) {
           for (const pin of pins) {
-            const current = reports.get(pin.idempotencyKey);
-            if (!current || current.updatedAt < pin.updatedAt) reports.set(pin.idempotencyKey, pin);
+            const current = reports.get(pin.id);
+            if (!current || current.updatedAt < pin.updatedAt) reports.set(pin.id, pin);
           }
         }
         return [...reports.values()];
@@ -256,14 +256,15 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
 
     if (queuedCreates.length > 0) {
       setPins((prev) => {
-        const existingKeys = new Set(prev.map((p) => p.idempotencyKey));
+        const existingIds = new Set(prev.map((p) => p.id));
         const missing: HazardPin[] = [];
         for (const item of queuedCreates) {
           const q = item.payload as CreatePinInput;
-          if (existingKeys.has(q.idempotencyKey)) continue;
+          const id = pendingPinId(q.idempotencyKey);
+          if (existingIds.has(id)) continue;
           const nowIso = item.createdAt;
           missing.push({
-            id: `pending-${q.idempotencyKey.slice(0, 8)}`,
+            id,
             zoneId: zones.find((candidate) => candidate.slug === q.zoneSlug)?.id ?? null,
             zoneSlug: q.zoneSlug,
             mode: q.mode,
@@ -286,7 +287,6 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
             confirmCount: q.category === "cleared" ? 0 : 1,
             clearedCount: q.category === "cleared" ? 1 : 0,
             lastConfirmedAt: nowIso,
-            idempotencyKey: q.idempotencyKey,
             createdAt: nowIso,
             updatedAt: nowIso,
             isPendingSync: true,
@@ -306,19 +306,19 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
       setFailedCount(result.failedCount);
       setReportSyncError(result.reportError);
       if (result.outsideZoneKeys.length > 0) {
-        const rejected = new Set(result.outsideZoneKeys);
-        setPins((prev) => prev.filter((pin) => !pin.isPendingSync || !rejected.has(pin.idempotencyKey)));
+        const rejected = new Set(result.outsideZoneKeys.map(pendingPinId));
+        setPins((prev) => prev.filter((pin) => !pin.isPendingSync || !rejected.has(pin.id)));
       }
       if (result.syncedCount > 0) {
         pinMutationVersion.current += 1;
-        const syncedKeys = new Set(result.syncedPins.map((pin) => pin.idempotencyKey));
+        const completed = new Map(result.syncedReports.map(({ pendingId, pinId }) => [pendingId, pinId]));
+        const syncedIds = new Set(result.syncedPins.map((pin) => pin.id));
         setPins((prev) => [
           ...result.syncedPins.filter((pin) => !activeZoneRef.current || pin.zoneSlug === null || pin.zoneSlug === activeZoneRef.current),
-          ...prev.filter((pin) => !syncedKeys.has(pin.idempotencyKey)),
+          ...prev.filter((pin) => !completed.has(pin.id) && !syncedIds.has(pin.id)),
         ]);
         setSelectedPinId((id) => {
-          const published = result.syncedPins.find((pin) => id === `pending-${pin.idempotencyKey.slice(0, 8)}`);
-          return published ? published.id : id;
+          return id !== null && completed.has(id) ? completed.get(id) ?? null : id;
         });
         setLastSyncedAt(new Date().toISOString());
         showNotice(`Synced ${result.syncedCount} queued update(s).`);
@@ -332,8 +332,8 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
             const data = (await res.json()) as { zone: Zone; pins: HazardPin[] };
             setZone(data.zone);
             setPins((prev) => {
-              const keys = new Set(data.pins.map((pin) => pin.idempotencyKey));
-              return [...data.pins, ...prev.filter((pin) => (pin.zoneSlug === null || pin.isPendingSync) && !keys.has(pin.idempotencyKey))];
+              const ids = new Set(data.pins.map((pin) => pin.id));
+              return [...data.pins, ...prev.filter((pin) => (pin.zoneSlug === null || pin.isPendingSync) && !ids.has(pin.id))];
             });
           }
         } catch {
@@ -394,7 +394,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
   const cooldownRemainingSec = Math.max(0, Math.ceil((cooldownUntilMs - nowMs) / 1000));
 
   const pinsUrl = hasActiveZone
-    ? `/api/pins?nearby=1&lat=${currentMapCenter.lat.toFixed(5)}&lng=${currentMapCenter.lng.toFixed(5)}${selectedPinId ? `&selected=${encodeURIComponent(selectedPinId)}` : ""}`
+    ? `/api/pins?nearby=1&lat=${currentMapCenter.lat.toFixed(5)}&lng=${currentMapCenter.lng.toFixed(5)}${selectedPinId && !selectedPinId.startsWith("pending-") ? `&selected=${encodeURIComponent(selectedPinId)}` : ""}`
     : "/api/pins";
   useEffect(() => {
     if (!isOnline) return;
@@ -406,13 +406,13 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
         if (!response.ok) return;
         const data = await response.json() as { pins: HazardPin[]; selectedPin?: HazardPin };
         if (controller.signal.aborted || version !== pinMutationVersion.current) return;
-        const keys = new Set(data.pins.map((pin) => pin.idempotencyKey));
+        const ids = new Set(data.pins.map((pin) => pin.id));
         const report = data.selectedPin;
-        if (report && !keys.has(report.idempotencyKey)) {
+        if (report && !ids.has(report.id)) {
           data.pins.push(report);
-          keys.add(report.idempotencyKey);
+          ids.add(report.id);
         }
-        setPins((prev) => [...data.pins, ...prev.filter((pin) => !keys.has(pin.idempotencyKey) &&
+        setPins((prev) => [...data.pins, ...prev.filter((pin) => !ids.has(pin.id) &&
           (pin.isPendingSync || (hasActiveZone && pin.zoneSlug !== null)))]);
       } catch {
         // Keep the visible reports during network interruptions.
@@ -579,7 +579,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
       const destination = input.zoneSlug === null ? "Nearby reports" : reportZone.name;
 
       const optimisticPin: HazardPin = {
-        id: `pending-${input.idempotencyKey.slice(0, 8)}`,
+        id: pendingPinId(input.idempotencyKey),
         zoneId: input.zoneSlug === null ? null : reportZone.id,
         zoneSlug: input.zoneSlug,
         mode: input.mode,
@@ -602,24 +602,25 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
         confirmCount: input.category === "cleared" ? 0 : 1,
         clearedCount: input.category === "cleared" ? 1 : 0,
         lastConfirmedAt: nowIso,
-        idempotencyKey: input.idempotencyKey,
         createdAt: nowIso,
         updatedAt: nowIso,
         isPendingSync: true,
       };
 
-      const finishReport = (pin: HazardPin, message: string) => {
+      const finishReport = (pin: HazardPin | null, message: string) => {
         pinMutationVersion.current += 1;
         setHasReportDraft(false);
-        if (activeZoneRef.current === zone.slug && (!zone.slug || pin.zoneSlug === null || pin.zoneSlug === zone.slug)) {
+        if (pin && activeZoneRef.current === zone.slug && (!zone.slug || pin.zoneSlug === null || pin.zoneSlug === zone.slug)) {
           if (!pin.isPendingSync && pin.hasPhoto !== false && input.photoDataUrl && isPinPhotoVisible(pin, Date.now())) {
             setSubmittedPhoto({ pinId: pin.id, url: input.photoDataUrl });
           }
-          setPins((prev) => [pin, ...prev.filter((item) => item.idempotencyKey !== pin.idempotencyKey)]);
+          setPins((prev) => [pin, ...prev.filter((item) => item.id !== pin.id && item.id !== optimisticPin.id)]);
           setSelectedPinId(pin.id);
           setDetailBackTab(zone.slug && pin.zoneSlug === null ? "nearby" : "feed");
           setActiveTab("detail");
         } else {
+          setPins((prev) => prev.filter((item) => item.id !== optimisticPin.id));
+          setSelectedPinId(null);
           setActiveTab("overview");
         }
         setExpanded(true);
@@ -641,7 +642,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
       try {
         if (!navigator.onLine) return await saveForRetry();
 
-        let pin: HazardPin;
+        let pin: HazardPin | null;
         try {
           pin = await postCreatePin(input);
         } catch (error) {
@@ -653,6 +654,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
         }
         setCooldownUntilMs(Date.now() + CLIENT_COOLDOWN_MS);
         setLastSyncedAt(new Date().toISOString());
+        if (!pin) return finishReport(null, "Report already received.");
         const message = pin.zoneSlug === null ? "Report published in Nearby reports."
           : input.zoneSlug === null ? "Report published in the zone that now covers its location."
           : isCurrentZone ? "Report published." : `Report published in ${destination}.`;
@@ -679,16 +681,11 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
 
       const applyOptimistic = (p: HazardPin): HazardPin => {
         if (p.id !== pin.id) return p;
-        const nextConfirm = action === "confirm" ? p.confirmCount + 1 : p.confirmCount;
-        const nextClear = action === "clear" ? p.clearedCount + 1 : p.clearedCount;
         return {
           ...p,
-          confirmCount: nextConfirm,
-          clearedCount: nextClear,
-          status:
-            action === "clear" && nextClear >= 3 && nextClear >= Math.ceil(nextConfirm * 0.6)
-              ? "cleared"
-              : p.status,
+          confirmCount: p.confirmCount + Number(action === "confirm"),
+          clearedCount: p.clearedCount + Number(action === "clear"),
+          flagCount: (p.flagCount ?? 0) + Number(action === "flag"),
           updatedAt: new Date().toISOString(),
         };
       };
@@ -716,7 +713,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
           pinMutationVersion.current += 1;
           setPins((prev) => prev.map((p) => (p.id === data.pin.id ? data.pin : p)));
           setLastSyncedAt(new Date().toISOString());
-          showNotice(action === "confirm" ? "Confirmed still active." : "Marked cleared vote saved.");
+          showNotice(action === "confirm" ? "Confirmed still active." : "Vote saved for moderator review.");
           return;
         }
 

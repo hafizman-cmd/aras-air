@@ -29,7 +29,7 @@ export async function POST(
 }
 
 async function recordVote(request: Request, id: string, actorHash: string) {
-  if (usesSupabase() && !z.string().uuid().safeParse(id).success) {
+  if (usesSupabase() && !z.guid().safeParse(id).success) {
     return NextResponse.json(
       { error: "PIN_NOT_FOUND", message: "Target report not found." },
       { status: 404 }
@@ -58,11 +58,11 @@ async function recordVote(request: Request, id: string, actorHash: string) {
     );
   }
 
-  const { pin, vote, deduplicated } = await getRepository().votePin({
+  const { pin, deduplicated } = await getRepository().votePin({
     pinId: id,
     action: parsed.data.action,
     idempotencyKey: parsed.data.idempotencyKey,
     note: parsed.data.note,
   }, actorHash);
-  return NextResponse.json({ pin, vote, deduplicated });
+  return NextResponse.json({ pin, deduplicated });
 }

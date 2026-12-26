@@ -9,6 +9,7 @@ import {
 
 export interface SyncResult {
   syncedPins: HazardPin[];
+  syncedReports: { pendingId: string; pinId: string | null }[];
   syncedCount: number;
   remainingCount: number;
   failedCount: number;
@@ -46,7 +47,11 @@ async function readSubmissionError(response: Response): Promise<SubmissionError>
   return new SubmissionError(message, response.status, body?.error);
 }
 
-export async function postCreatePin(input: CreatePinInput): Promise<HazardPin> {
+export function pendingPinId(key: string): string {
+  return `pending-${key}`;
+}
+
+export async function postCreatePin(input: CreatePinInput): Promise<HazardPin | null> {
   let response: Response;
   try {
     response = await postJson("/api/pins", input);
@@ -55,8 +60,9 @@ export async function postCreatePin(input: CreatePinInput): Promise<HazardPin> {
   }
   if (!response.ok) throw await readSubmissionError(response);
 
-  const result = await response.json().catch(() => null) as { pin?: HazardPin } | null;
-  if (typeof result?.pin?.id !== "string" || result.pin.idempotencyKey !== input.idempotencyKey) {
+  const result = await response.json().catch(() => null) as { pin?: HazardPin | null; deduplicated?: boolean } | null;
+  if (result?.deduplicated === true) return null;
+  if (typeof result?.pin?.id !== "string") {
     throw new SubmissionError("The server did not confirm your report. Please try again.", 502);
   }
   return result.pin;
@@ -118,7 +124,7 @@ async function postPendingAction(item: PendingQueueItem): Promise<HazardPin | nu
     idempotencyKey: vote.idempotencyKey,
     note: vote.note || "",
   });
-  if (response.status === 409) return null;
+  if (response.status === 404 || response.status === 409) return null;
   if (!response.ok) throw await readSubmissionError(response);
   const result = (await response.json()) as { pin?: HazardPin };
   return result.pin ?? null;
@@ -129,14 +135,16 @@ export function flushPendingQueue(): Promise<SyncResult> {
 
   activeSyncPromise = (async (): Promise<SyncResult> => {
     const items = await listPendingActions();
-    const syncedPins: HazardPin[] = [];
+    const syncedPins = new Map<string, HazardPin>();
+    const syncedReports: SyncResult["syncedReports"] = [];
     const outsideZoneKeys: string[] = [];
     let syncedCount = 0;
     let reportError: string | null = null;
 
     if (typeof navigator !== "undefined" && !navigator.onLine) {
       return {
-        syncedPins,
+        syncedPins: [],
+        syncedReports,
         syncedCount: 0,
         remainingCount: items.length,
         failedCount: items.filter((i) => i.status === "failed").length,
@@ -175,13 +183,15 @@ export function flushPendingQueue(): Promise<SyncResult> {
       }
 
       await removePendingAction(item.id);
-      if (pin) syncedPins.push(pin);
+      if (pin) syncedPins.set(pin.id, pin);
+      if (item.type === "create_pin") syncedReports.push({ pendingId: pendingPinId(item.idempotencyKey), pinId: pin?.id ?? null });
       syncedCount += 1;
     }
 
     const remaining = await listPendingActions();
     return {
-      syncedPins,
+      syncedPins: [...syncedPins.values()],
+      syncedReports,
       syncedCount,
       remainingCount: remaining.length,
       failedCount: remaining.filter((item) => item.status === "failed").length,
