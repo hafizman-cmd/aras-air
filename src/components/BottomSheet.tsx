@@ -82,6 +82,12 @@ export function BottomSheet({
       <ArrowRight size={16} aria-hidden="true" />
     </button>
   );
+  const browseReportsButton = (
+    <button type="button" className="action browse-reports" onClick={onOpenFeed}>
+      <List size={17} aria-hidden="true" /> {t("Browse reports")} <span className="report-total">{summary.total}</span>
+      <ArrowRight size={16} aria-hidden="true" className="feed-arrow" />
+    </button>
+  );
 
   useEffect(() => {
     if (activeTab !== "overview") titleRef.current?.focus({ preventScroll: true });
@@ -152,15 +158,13 @@ export function BottomSheet({
             ? "No active reports in this zone." : "No active reports.")}</p>
         )}
         {!expanded && recentReportsButton}
+        {!expanded && browseReportsButton}
       </div>
       <div id="dispatch-panel" ref={contentRef} className="sheet-content aras-scroll" hidden={pickingLocation}>
         {activeTab === "overview" && !reportsLoading && (
           <div className="overview-feed">
             {expanded && recentReportsButton}
-            <button type="button" className="action" onClick={onOpenFeed}>
-              <List size={17} aria-hidden="true" /> {t("Browse reports")} <span className="report-total">{summary.total}</span>
-              <ArrowRight size={16} aria-hidden="true" className="feed-arrow" />
-            </button>
+            {browseReportsButton}
             {canBrowseNearby && <button type="button" className="action" onClick={onOpenNearby}>
               <Crosshair size={17} aria-hidden="true" /> {t("Nearby reports")}
               <ArrowRight size={17} aria-hidden="true" className="feed-arrow" />
