@@ -5,6 +5,7 @@ import type { AdminReport } from "@/lib/repo/types";
 import { getEffectiveStatus } from "@/lib/time";
 import type { Zone } from "@/lib/types";
 import { AdminReportList } from "./AdminReportList";
+import { ReportStatusSelect } from "./AdminFilterControls";
 
 const filters = {
   all: "All",
@@ -32,17 +33,23 @@ export function AdminReports({ reports, zones, nowMs, language, status }: {
   byStatus.expired.sort((a, b) => Date.parse(b.expiresAt) - Date.parse(a.expiresAt));
   const matching = byStatus[selected];
   const zoneNames = new Map(zones.map((zone) => [zone.slug, zone.name]));
+  const options = (Object.keys(filters) as Filter[]).map((filter) => ({
+    href: filter === "all" ? "/admin?tab=reports" : `/admin?tab=reports&status=${filter}`,
+    label: filters[filter],
+    count: byStatus[filter].length,
+    active: selected === filter,
+  }));
 
   return (
     <div className="admin-card admin-reports panel-stack">
       <nav className="admin-report-filters" aria-label={translate(language, "Filter reports by status")}>
-        {(Object.keys(filters) as Filter[]).map((filter) => (
-          <Link key={filter} href={filter === "all" ? "/admin?tab=reports" : `/admin?tab=reports&status=${filter}`}
-            className="action" aria-current={selected === filter ? "page" : undefined} prefetch={false}>
-            <Localized message={filters[filter]} /> <span className="admin-count">{byStatus[filter].length}</span>
+        {options.map(({ href, label, count, active }) => (
+          <Link key={href} href={href} className="action" aria-current={active ? "page" : undefined} prefetch={false}>
+            <Localized message={label} /> <span className="admin-count">{count}</span>
           </Link>
         ))}
       </nav>
+      <ReportStatusSelect options={options} />
       <p className="report-secondary"><Localized message="Expired reports are shown for 24 hours after expiry." /></p>
       {matching.length > 0 ? (
         <AdminReportList reports={matching} nowMs={nowMs} zoneNames={zoneNames} />

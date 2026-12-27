@@ -50,17 +50,17 @@ function AdminNavigation({ current, language, reviewCount = 0, newFeedback }: {
     <div className="admin-navigation">
       <nav className="admin-tabs" aria-label={translate(language, "Admin")}>
         <Link href="/admin" aria-current={current === "zones" ? "page" : undefined} prefetch={false}>
-          <Layers size={17} aria-hidden="true" /> <Localized message="Zones" />
+          <Layers size={17} aria-hidden="true" /> <span><Localized message="Zones" /></span>
         </Link>
         <Link href="/admin?tab=review" aria-current={current === "review" ? "page" : undefined} prefetch={false}>
-          <ClipboardList size={17} aria-hidden="true" /> <Localized message="Review" />
+          <ClipboardList size={17} aria-hidden="true" /> <span><Localized message="Review" /></span>
           {reviewCount > 0 && <span className="admin-count">{reviewCount}</span>}
         </Link>
         <Link href="/admin?tab=reports" aria-current={current === "reports" ? "page" : undefined} prefetch={false}>
-          <List size={17} aria-hidden="true" /> <Localized message="Reports" />
+          <List size={17} aria-hidden="true" /> <span><Localized message="Reports" /></span>
         </Link>
         <Link href="/admin?tab=feedback" aria-current={current === "feedback" ? "page" : undefined} prefetch={false}>
-          <MessageSquare size={17} aria-hidden="true" /> <Localized message="Feedback" />
+          <MessageSquare size={17} aria-hidden="true" /> <span><Localized message="Feedback" /></span>
           {newFeedback > 0 && <span className="admin-count"><Localized message="{0} new" values={[newFeedback]} /></span>}
         </Link>
       </nav>

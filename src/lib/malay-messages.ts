@@ -49,6 +49,8 @@ export const malayMessages = {
   "All": "Semua",
   "From date (MYT)": "Dari tarikh (MYT)",
   "Through date (MYT)": "Hingga tarikh (MYT)",
+  "Filters": "Penapis",
+  "{0} active": "{0} aktif",
   "Apply filters": "Gunakan penapis",
   "Clear filters": "Kosongkan penapis",
   "The feedback inbox is unavailable. Refresh to try again.": "Peti masuk maklum balas tidak tersedia. Muat semula untuk cuba lagi.",

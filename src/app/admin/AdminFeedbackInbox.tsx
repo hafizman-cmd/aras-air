@@ -4,6 +4,7 @@ import { Localized } from "@/components/LanguageProvider";
 import { feedbackCategories, feedbackIssues, feedbackKinds, feedbackScreens, feedbackStatuses, FEEDBACK_PAGE_SIZE, type FeedbackFilters } from "@/lib/feedback";
 import { languageTag, translate, type Language, type Message } from "@/lib/language";
 import { getRepository } from "@/lib/repo";
+import { FeedbackFilterFields } from "./AdminFilterControls";
 import { FeedbackReviewForm } from "./FeedbackReviewForm";
 
 export type FeedbackSearchParams = Partial<Record<"kind" | "category" | "screen" | "status" | "q" | "from" | "to" | "page", string>>;
@@ -51,7 +52,8 @@ export async function AdminFeedbackInbox({ params, language }: { params: Feedbac
   const dates = { from: from?.value, to: to?.value };
   const selected = { ...dates, kind: filters.kind ?? undefined, category: filters.category ?? undefined,
     screen: filters.screen ?? undefined, status: filters.status ?? undefined, q: filters.query };
-  const invalidRange = from && to && to.time < from.time;
+  const invalidRange = !!(from && to && to.time < from.time);
+  const activeFilterCount = [...selectors.map(({ name }) => selected[name]), dates.from, dates.to].filter(Boolean).length;
   const data = invalidRange ? null : await getRepository().listFeedback(filters).catch((error: unknown) => {
     console.error("Unable to load app feedback", error);
     return null;
@@ -72,17 +74,19 @@ export async function AdminFeedbackInbox({ params, language }: { params: Feedbac
             <input type="search" className="field" name="q" defaultValue={filters.query} maxLength={120} />
           </span>
         </label>
-        {selectors.map(({ name, label, options }) => (
-          <label key={name}>
-            <span className="field-label"><Localized message={label} /></span>
-            <select className="field" name={name} defaultValue={selected[name] ?? ""}>
-              <option value="">{translate(language, "All")}</option>
-              {Object.entries(options).map(([value, message]) => <option key={value} value={value}>{translate(language, message)}</option>)}
-            </select>
-          </label>
-        ))}
-        <label><span className="field-label"><Localized message="From date (MYT)" /></span><input className="field" type="date" name="from" defaultValue={dates.from} /></label>
-        <label><span className="field-label"><Localized message="Through date (MYT)" /></span><input className="field" type="date" name="to" defaultValue={dates.to} /></label>
+        <FeedbackFilterFields activeCount={activeFilterCount} initiallyExpanded={invalidRange}>
+          {selectors.map(({ name, label, options }) => (
+            <label key={name}>
+              <span className="field-label"><Localized message={label} /></span>
+              <select className="field" name={name} defaultValue={selected[name] ?? ""}>
+                <option value=""><Localized message="All" /></option>
+                {Object.entries(options).map(([value, message]) => <option key={value} value={value}><Localized message={message} /></option>)}
+              </select>
+            </label>
+          ))}
+          <label><span className="field-label"><Localized message="From date (MYT)" /></span><input className="field" type="date" name="from" defaultValue={dates.from} /></label>
+          <label><span className="field-label"><Localized message="Through date (MYT)" /></span><input className="field" type="date" name="to" defaultValue={dates.to} /></label>
+        </FeedbackFilterFields>
         <div className="feedback-filter-actions">
           <button type="submit" className="action action-primary"><Localized message="Apply filters" /></button>
           <Link href="/admin?tab=feedback" className="action action-quiet" prefetch={false}><Localized message="Clear filters" /></Link>
