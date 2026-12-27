@@ -190,8 +190,9 @@ async function walk(page, context, origin, photo, mobile) {
       await type(field('Detour or lorong'), 'Example detour via Lorong Kenanga');
       await type(field('Field notes'), 'Demonstration only. Check official updates before travelling.');
       await type(field('Reporter name'), 'Aras Air demo');
-      await reveal(page.locator('.upload-photo'));
-      await page.locator('input[type=file]').setInputFiles({ name: 'demo-field-photo.jpg', mimeType: 'image/jpeg', buffer: photo });
+      const gallery = page.locator('.upload-photo').filter({ hasText: 'Choose from gallery' });
+      await reveal(gallery);
+      await gallery.locator('input[type=file]').setInputFiles({ name: 'demo-field-photo.jpg', mimeType: 'image/jpeg', buffer: photo });
       await page.getByRole('img', { name: 'Attached photo' }).waitFor();
       await read(1400);
     }

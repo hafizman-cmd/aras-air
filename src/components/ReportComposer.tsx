@@ -2,7 +2,7 @@
 
 import { useLanguage } from "@/components/LanguageProvider";
 import { translateFeedback, translateLabel } from "@/lib/language";
-import { Camera, Crosshair, Trash2, AlertTriangle } from "lucide-react";
+import { AlertTriangle, Camera, Crosshair, ImagePlus, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   getCategoryMeta,
@@ -313,18 +313,20 @@ export function ReportComposer({
             <span className="field-label">{t("Reporter name")}</span>
             <input className="field" maxLength={24} value={reporterLabel} onChange={(e) => setReporterLabel(e.target.value)} placeholder={t("Anonymous")} />
           </label>
-          <label className="action upload-photo">
-            <Camera size={16} aria-hidden="true" />
-            {compressing ? t("Preparing photo…") : compressedPhoto ? t("Replace photo") : t("Add photo")}
-            <input
-              type="file"
-              accept="image/*"
-              capture="environment"
-              onChange={handleFileChange}
-              className="sr-only"
-              disabled={compressing || isSubmitting}
-            />
-          </label>
+          <fieldset disabled={compressing || isSubmitting}>
+            <legend className="field-label">{t(compressedPhoto ? "Replace photo" : "Add photo")}</legend>
+            <div className="flex flex-wrap gap-2">
+              <label className="action upload-photo">
+                <Camera size={16} aria-hidden="true" /> {t("Take photo")}
+                <input type="file" accept="image/*" capture="environment" onChange={handleFileChange} className="sr-only" />
+              </label>
+              <label className="action upload-photo">
+                <ImagePlus size={16} aria-hidden="true" /> {t("Choose from gallery")}
+                <input type="file" accept="image/*" onChange={handleFileChange} className="sr-only" />
+              </label>
+            </div>
+          </fieldset>
+          {compressing && <p className="report-meta" role="status">{t("Preparing photo…")}</p>}
           {compressedPhoto && (
             <div className="panel-row">
               {/* eslint-disable-next-line @next/next/no-img-element */}

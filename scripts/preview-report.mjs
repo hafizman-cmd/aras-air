@@ -195,7 +195,7 @@ export async function previewReport(page, url, ffmpeg, work, output, mobile, mal
   await caption('Add your name (optional)');
   await focusAndClick(field('Reporter name'), { type: ms ? 'Demo Aras Air' : 'Aras Air demo', zoom: 1 });
   await caption('Attach a flood photo');
-  await focusAndClick(page.locator('.upload-photo'), {
+  await focusAndClick(page.locator('.upload-photo').filter({ hasText: t('Choose from gallery') }), {
     photo: join(work, '..', 'preview-flood.png'), zoom: 1,
   });
   await showPhoto(t('Attached photo'), 2400);

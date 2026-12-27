@@ -42,6 +42,19 @@ export function FirstVisitGuide({
         <li>{t("Admins review recurring clusters of reports and publish zones.")}</li>
       </ul>
       <p>{t(SAFETY_DISCLAIMER_SHORT)}</p>
+      <details className="guide-install">
+        <summary>{t("Add Aras Air to your home screen")}</summary>
+        <dl>
+          <div>
+            <dt>{t("Android (Chrome)")}</dt>
+            <dd>{t("Open Aras Air in Chrome and tap the three-dot menu. Choose Install and create shortcut or Add to Home screen, then follow the prompts.")}</dd>
+          </div>
+          <div>
+            <dt>{t("iPhone (Safari)")}</dt>
+            <dd>{t("Open Aras Air in Safari and tap Share (in the page menu on some versions). Choose Add to Home Screen, turn on Open as Web App if shown, then tap Add.")}</dd>
+          </div>
+        </dl>
+      </details>
       <div className="guide-actions">
         <button type="button" className="action action-primary" onClick={onDismiss}>{t("Got it")}</button>
         <button type="button" className="action" onClick={onChooseZone}>{t("Choose zone")}</button>

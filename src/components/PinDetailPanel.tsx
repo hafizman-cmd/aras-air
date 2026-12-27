@@ -45,10 +45,24 @@ export function PinDetailPanel({ pin, nowMs, isOnline, photoPreview, onPhotoSett
         <h2 className="mt-2 text-lg leading-snug font-bold">{pin.streetName}</h2>
         <p className="report-secondary">{pin.title}</p>
       </div>
-      <dl className="utility-card grid-cols-2">
-        <div><dt className="field-label">{t("Water depth")}</dt><dd className="report-secondary tabular-nums">{pin.depthCm === null ? t("Unknown") : t("About {0} cm", pin.depthCm)}</dd></div>
-        <div><dt className="field-label">{t("Reported access")}</dt><dd className="report-secondary">{pin.passability ? translateLabel(language, PASSABILITY_LABELS[pin.passability]) : t("Unknown")}</dd></div>
-      </dl>
+      <div className="utility-card report-conditions">
+        {pin.depthCm == null ? (
+          <p className="report-secondary">{t("Water depth not reported")}</p>
+        ) : (
+          <dl>
+            <dt className="field-label">{t("Water depth")}</dt>
+            <dd className="report-secondary tabular-nums">{t("About {0} cm", pin.depthCm)}</dd>
+          </dl>
+        )}
+        {pin.passability ? (
+          <dl>
+            <dt className="field-label">{t("Road access")}</dt>
+            <dd className="report-secondary">{translateLabel(language, PASSABILITY_LABELS[pin.passability])}</dd>
+          </dl>
+        ) : (
+          <p className="report-secondary">{t("Road access not reported")}</p>
+        )}
+      </div>
       {pin.detourNote.trim() && (
         <div className="utility-card">
           <h3 className="flex items-center gap-2 text-sm font-bold"><CornerUpRight size={16} aria-hidden="true" /> {t("Detour")}</h3>

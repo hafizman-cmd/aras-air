@@ -488,6 +488,11 @@ button:disabled { cursor: default; opacity: .55; }
 .guide-heading .action { margin-right: -7px; width: 36px; min-height: 36px; }
 .dispatch-guide ul { display: grid; gap: 5px; padding-left: 16px; list-style: disc; font-size: 13px; line-height: 1.35; }
 .dispatch-guide p { margin: 9px 0; color: var(--muted); font-size: 11px; line-height: 1.4; }
+.guide-install { margin-bottom: 9px; border-block: 1px solid var(--line); font-size: 13px; line-height: 1.45; }
+.guide-install summary { padding-block: 11px; cursor: pointer; font-weight: 650; }
+.guide-install dl { display: grid; gap: 9px; padding-bottom: 11px; }
+.guide-install dt { font-weight: 650; }
+.guide-install dd { margin-top: 2px; color: var(--muted); }
 .guide-actions { flex-wrap: wrap; }
 .guide-actions .action { padding-inline: 9px; }
 
@@ -584,6 +589,7 @@ button:disabled { cursor: default; opacity: .55; }
 .feed-arrow { margin-left: auto; }
 
 .utility-card { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); }
+.report-conditions { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }
 .utility-heading { gap: 10px; align-items: flex-start; }
 .utility-heading h2 { font-size: 15px; font-weight: 720; }
 .utility-heading p, .snapshot-status p { color: var(--muted); font-size: 12px; line-height: 1.45; }
@@ -761,6 +767,7 @@ button:disabled { cursor: default; opacity: .55; }
 .report-options summary { min-height: 25px; cursor: pointer; font-size: 13px; font-weight: 670; }
 .upload-photo { position: relative; cursor: pointer; }
 .upload-photo:focus-within { outline: 2px solid #266860; outline-offset: 2px; }
+fieldset:disabled .upload-photo { opacity: .65; cursor: default; }
 .report-warning {
   display: flex;
   gap: 7px;
