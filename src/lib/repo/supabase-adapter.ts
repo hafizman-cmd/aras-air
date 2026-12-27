@@ -264,12 +264,23 @@ export class SupabaseRepository implements DataRepository {
       const cutoff = new Date(recentReportCutoff(includeRecentlyExpiredAt)).toISOString();
       conditions.push(`and(status.in.(active,expired),category.neq.cleared,expires_at.gt.${cutoff},expires_at.lte.${now})`);
     }
-    const rows = await listPinRows<PinRow & { status_before_admin_removal: PinRow["status"] | null }>({
-      select: `${PIN_SELECT},status_before_admin_removal`,
+    const rows = await listPinRows<PinRow & {
+      status_before_admin_removal: PinRow["status"] | null;
+      pin_report_views: { view_count: number } | null;
+    }>({
+      select: `${PIN_SELECT},status_before_admin_removal,pin_report_views(view_count)`,
       or: `(${conditions.join(",")})`,
       order: "created_at.desc,id.asc",
     });
-    return rows.map((row) => ({ ...toPin(row), adminRemoved: row.status_before_admin_removal !== null }));
+    return rows.map((row) => ({
+      ...toPin(row),
+      adminRemoved: row.status_before_admin_removal !== null,
+      viewCount: row.pin_report_views?.view_count ?? 0,
+    }));
+  }
+
+  async recordPinView(id: string): Promise<void> {
+    await supabaseAdmin<boolean>("rpc/record_pin_view", { body: { p_pin_id: id } });
   }
 
   async setAdminReportRemoved(id: string, removed: boolean): Promise<boolean> {

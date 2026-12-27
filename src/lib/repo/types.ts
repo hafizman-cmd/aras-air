@@ -9,7 +9,7 @@ import type {
   ZoneSuggestion,
 } from "../types";
 
-export type AdminReport = HazardPin & { adminRemoved: boolean };
+export type AdminReport = HazardPin & { adminRemoved: boolean; viewCount: number };
 export type CreatePinResult = { pin: HazardPin; deduplicated: false } | { pin: null; deduplicated: true };
 
 export interface DataRepository {
@@ -23,6 +23,7 @@ export interface DataRepository {
   getZonePayload(slug: string, includeRecent?: boolean): Promise<ZonePayload | null>;
   listPins(zoneSlug?: string | null, includeRecent?: boolean): Promise<HazardPin[]>;
   listAdminReports(options?: { includeRecentlyExpiredAt?: number }): Promise<AdminReport[]>;
+  recordPinView(id: string): Promise<void>;
   setAdminReportRemoved(id: string, removed: boolean): Promise<boolean>;
   setAdminReportCleared(id: string, cleared: boolean): Promise<boolean>;
   getPinPhoto(id: string | null, actorHash: string): Promise<{ reference: string | null; retryAfter: number }>;

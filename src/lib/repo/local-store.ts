@@ -22,7 +22,7 @@ import type {
 } from "../types";
 import type { AdminReport, CreatePinResult, DataRepository } from "./types";
 
-type LocalPin = HazardPin & { idempotencyKey?: string; statusBeforeAdminRemoval?: HazardPin["status"] };
+type LocalPin = HazardPin & { idempotencyKey?: string; statusBeforeAdminRemoval?: HazardPin["status"]; viewCount?: number };
 
 interface LocalPinVote extends PinVote {
   voterHash?: string;
@@ -126,6 +126,7 @@ function withNormalizedStatus(pin: LocalPin, nowMs: number = Date.now()): Hazard
   };
   delete normalized.statusBeforeAdminRemoval;
   delete normalized.idempotencyKey;
+  delete normalized.viewCount;
   return normalized;
 }
 
@@ -323,8 +324,22 @@ export class LocalRepository implements DataRepository {
           (pin.status === "cleared" && Date.parse(pin.expiresAt) > nowMs) ||
           (includeRecentlyExpiredAt !== undefined && isRecentlyExpiredPin(pin, nowMs));
       })
-      .map((pin) => ({ ...withNormalizedStatus(pin, nowMs), adminRemoved: pin.statusBeforeAdminRemoval !== undefined }))
+      .map((pin) => ({
+        ...withNormalizedStatus(pin, nowMs),
+        adminRemoved: pin.statusBeforeAdminRemoval !== undefined,
+        viewCount: pin.viewCount ?? 0,
+      }))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  async recordPinView(id: string): Promise<void> {
+    const state = this.getState();
+    const pin = state.pins.find((item) => item.id === id);
+    const nowMs = Date.now();
+    if (!pin || pin.statusBeforeAdminRemoval || (!isPinPhotoVisible(pin, nowMs) && !isRecentlyExpiredPin(pin, nowMs))) return;
+
+    const updated = { ...pin, viewCount: (pin.viewCount ?? 0) + 1 };
+    writeStoreChanges({ ...state, pins: state.pins.map((item) => item.id === id ? updated : item) });
   }
 
   async setAdminReportRemoved(id: string, removed: boolean): Promise<boolean> {

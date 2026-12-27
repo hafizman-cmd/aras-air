@@ -65,6 +65,24 @@ interface ArasAirAppProps {
 
 type MapView = { lat: number; lng: number; zoom: number };
 const NO_PINS: HazardPin[] = [];
+const viewedReportsWithoutStorage = new Set<string>();
+
+function recordReportView(pinId: string) {
+  const key = `arasair_report_view:${pinId}`;
+  try {
+    if (window.sessionStorage.getItem(key)) return;
+    window.sessionStorage.setItem(key, "1");
+  } catch {
+    if (viewedReportsWithoutStorage.has(pinId)) return;
+    viewedReportsWithoutStorage.add(pinId);
+  }
+
+  void fetch(`/api/pins/${encodeURIComponent(pinId)}/view`, {
+    method: "POST",
+    credentials: "omit",
+    keepalive: true,
+  }).catch(() => {});
+}
 
 export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = false }: ArasAirAppProps) {
   const { language, t } = useLanguage();
@@ -500,7 +518,9 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
     }
     setActiveTab("detail");
     setExpanded(true);
-  }, [activeTab]);
+    const pin = visiblePins.find((candidate) => candidate.id === pinId);
+    if (pin && !pin.isPendingSync && navigator.onLine) recordReportView(pinId);
+  }, [activeTab, visiblePins]);
 
   const handleSelectReportGroup = (pinIds: string[]) => {
     setReportGroup({ ids: new Set(pinIds), nearby: showingNearby });

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Eye } from "lucide-react";
 import { useState, useTransition } from "react";
 import { useLanguage } from "@/components/LanguageProvider";
 import type { Message } from "@/lib/language";
@@ -29,7 +30,7 @@ function ReportRow({ report, nowMs, outsideZones, zoneNames }: {
   outsideZones: boolean;
   zoneNames?: Map<string, string>;
 }) {
-  const { t } = useLanguage();
+  const { language, t } = useLanguage();
   const [confirming, setConfirming] = useState<"remove" | "clear" | null>(null);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<Message>();
@@ -70,6 +71,10 @@ function ReportRow({ report, nowMs, outsideZones, zoneNames }: {
             <p className="report-meta">{t("{0} clear votes, {1} flags", report.clearedCount, report.flagCount ?? 0)}</p>
           )}
         </div>
+        <dl className="report-meta flex items-center gap-2">
+          <dt className="flex items-center gap-1"><Eye size={15} aria-hidden="true" /> {t("Views")}</dt>
+          <dd className="font-semibold tabular-nums">{report.viewCount.toLocaleString(language === "ms" ? "ms-MY" : "en-MY")}</dd>
+        </dl>
         <div className="admin-actions">
           {outsideZones && !report.adminRemoved && (
             <Link className="action" prefetch={false}

@@ -241,6 +241,7 @@ export const malayMessages = {
   "Confirm clearing": "Sahkan status pulih",
   "Reopen warning": "Aktifkan semula amaran",
   "Posted {0}": "Disiarkan {0}",
+  "Views": "Paparan",
   "Reporter {0}": "Pelapor {0}",
   "Expires {0}": "Tamat tempoh {0}",
   "Expired {0}": "Tamat tempoh pada {0}",
