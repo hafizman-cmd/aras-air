@@ -8,24 +8,26 @@ import type { AdminReport } from "@/lib/repo/types";
 import { formatMytStamp, getEffectiveStatus } from "@/lib/time";
 import { moderateAdminReport } from "./actions";
 
-export function AdminReportList({ reports, nowMs, outsideZones = false }: {
+export function AdminReportList({ reports, nowMs, outsideZones = false, zoneNames }: {
   reports: AdminReport[];
   nowMs: number;
   outsideZones?: boolean;
+  zoneNames?: Map<string, string>;
 }) {
   return (
     <ul className="zone-directory admin-report-directory">
       {reports.map((report) => (
-        <ReportRow key={report.id} report={report} nowMs={nowMs} outsideZones={outsideZones} />
+        <ReportRow key={report.id} report={report} nowMs={nowMs} outsideZones={outsideZones} zoneNames={zoneNames} />
       ))}
     </ul>
   );
 }
 
-function ReportRow({ report, nowMs, outsideZones }: {
+function ReportRow({ report, nowMs, outsideZones, zoneNames }: {
   report: AdminReport;
   nowMs: number;
   outsideZones: boolean;
+  zoneNames?: Map<string, string>;
 }) {
   const { t } = useLanguage();
   const [confirming, setConfirming] = useState<"remove" | "clear" | null>(null);
@@ -56,6 +58,14 @@ function ReportRow({ report, nowMs, outsideZones }: {
           <p className="report-meta" aria-live="polite">
             {t(report.adminRemoved ? "Removed from public map" : statusLabel)} · {formatMytStamp(report.createdAt)}
           </p>
+          {zoneNames && (
+            <p className="report-meta break-words">
+              {report.zoneSlug ? zoneNames.get(report.zoneSlug) ?? report.zoneSlug : t("Outside zones")}
+              {" · "}<time dateTime={report.expiresAt}>
+                {t(Date.parse(report.expiresAt) <= nowMs ? "Expired {0}" : "Expires {0}", formatMytStamp(report.expiresAt))}
+              </time>
+            </p>
+          )}
           {((report.flagCount ?? 0) > 0 || report.clearedCount > 0) && (
             <p className="report-meta">{t("{0} clear votes, {1} flags", report.clearedCount, report.flagCount ?? 0)}</p>
           )}

@@ -1,6 +1,6 @@
 import { Localized } from "@/components/LanguageProvider";
 import { LanguageSwitch } from "@/components/LanguageSwitch";
-import { ArrowLeft, ArrowRight, CheckCircle2, ClipboardList, Layers, MessageSquare, Plus, ShieldCheck } from "lucide-react";
+import { ArrowLeft, ArrowRight, CheckCircle2, ClipboardList, Layers, List, MessageSquare, Plus, ShieldCheck } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { adminIsConfigured, hasAdminSession } from "@/lib/admin-session";
@@ -13,6 +13,7 @@ import { formatMytStamp, getEffectiveStatus } from "@/lib/time";
 import { AdminSignIn, AdminZoneEditor } from "./AdminControls";
 import { AdminFeedbackInbox, type FeedbackSearchParams } from "./AdminFeedbackInbox";
 import { AdminReportList } from "./AdminReportList";
+import { AdminReports } from "./AdminReports";
 import { AdminZoneManagement } from "./AdminZoneManagement";
 import { signOutAdmin } from "./actions";
 
@@ -38,7 +39,7 @@ function AdminHeader({ title }: { title: Message }) {
 }
 
 function AdminNavigation({ current, language, reviewCount = 0, newFeedback }: {
-  current: "zones" | "review" | "feedback";
+  current: "zones" | "review" | "reports" | "feedback";
   language: Language;
   reviewCount?: number;
   newFeedback: number;
@@ -53,12 +54,15 @@ function AdminNavigation({ current, language, reviewCount = 0, newFeedback }: {
           <ClipboardList size={17} aria-hidden="true" /> <Localized message="Review" />
           {reviewCount > 0 && <span className="admin-count">{reviewCount}</span>}
         </Link>
+        <Link href="/admin?tab=reports" aria-current={current === "reports" ? "page" : undefined} prefetch={false}>
+          <List size={17} aria-hidden="true" /> <Localized message="Reports" />
+        </Link>
         <Link href="/admin?tab=feedback" aria-current={current === "feedback" ? "page" : undefined} prefetch={false}>
           <MessageSquare size={17} aria-hidden="true" /> <Localized message="Feedback" />
           {newFeedback > 0 && <span className="admin-count"><Localized message="{0} new" values={[newFeedback]} /></span>}
         </Link>
       </nav>
-      {current !== "feedback" && (
+      {(current === "zones" || current === "review") && (
         <Link href="/admin?new=1" className="action action-primary" prefetch={false}>
           <Plus size={17} aria-hidden="true" /> <Localized message="New zone" />
         </Link>
@@ -105,6 +109,22 @@ export default async function AdminPage({ searchParams }: {
   }
 
   const canManageZones = repo instanceof SupabaseRepository;
+  const nowMs = Date.now();
+  if (params.tab === "reports") {
+    const [zones, reports, newFeedback] = await Promise.all([
+      canManageZones ? repo.listAdminZones() : repo.listZones(),
+      repo.listAdminReports({ includeRecentlyExpiredAt: nowMs }),
+      newFeedbackCount,
+    ]);
+    return (
+      <main className="admin-page">
+        <AdminHeader title="Reports" />
+        <AdminNavigation current="reports" language={language} newFeedback={newFeedback} />
+        <AdminReports reports={reports} zones={zones} nowMs={nowMs} language={language} status={params.status} />
+      </main>
+    );
+  }
+
   const [zoneDirectory, suggestions, adminReports, newFeedback] = await Promise.all([
     canManageZones ? repo.listAdminZones() : repo.listZones().then((zones) =>
       zones.map((zone) => ({ ...zone, isPublished: true, pinCount: 0 }))),
@@ -132,7 +152,6 @@ export default async function AdminPage({ searchParams }: {
   const publishedReview = reviewed.find((item) => item.review?.status === "published" && item.review.zoneSlug === published?.slug)?.review;
   const manualCount = params.assigned && /^\d{1,3}$/.test(params.assigned) ? Number(params.assigned) : 0;
   const assignedCount = publishedReview?.status === "published" ? publishedReview.assignedCount : manualCount;
-  const nowMs = Date.now();
   const reportedWarnings = pins.filter((pin) => getEffectiveStatus(pin, nowMs) === "active" &&
     (pin.clearedCount > 0 || (pin.flagCount ?? 0) > 0));
   const reviewCount = pending.length + unzoned.filter((report) => getEffectiveStatus(report, nowMs) === "active").length +

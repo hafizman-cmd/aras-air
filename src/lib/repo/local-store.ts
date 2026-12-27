@@ -314,10 +314,16 @@ export class LocalRepository implements DataRepository {
       .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
   }
 
-  async listAdminReports(): Promise<AdminReport[]> {
+  async listAdminReports({ includeRecentlyExpiredAt }: { includeRecentlyExpiredAt?: number } = {}): Promise<AdminReport[]> {
+    const nowMs = includeRecentlyExpiredAt ?? Date.now();
     return this.getState().pins
-      .filter((pin) => pin.status !== "hidden" || pin.statusBeforeAdminRemoval !== undefined)
-      .map((pin) => ({ ...withNormalizedStatus(pin), adminRemoved: pin.statusBeforeAdminRemoval !== undefined }))
+      .filter((pin) => {
+        if (pin.statusBeforeAdminRemoval !== undefined) return true;
+        return isActivePublicPin(pin, nowMs) ||
+          (pin.status === "cleared" && Date.parse(pin.expiresAt) > nowMs) ||
+          (includeRecentlyExpiredAt !== undefined && isRecentlyExpiredPin(pin, nowMs));
+      })
+      .map((pin) => ({ ...withNormalizedStatus(pin, nowMs), adminRemoved: pin.statusBeforeAdminRemoval !== undefined }))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 

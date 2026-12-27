@@ -22,7 +22,7 @@ export interface DataRepository {
   createZone(input: CreateZoneInput): Promise<Zone>;
   getZonePayload(slug: string, includeRecent?: boolean): Promise<ZonePayload | null>;
   listPins(zoneSlug?: string | null, includeRecent?: boolean): Promise<HazardPin[]>;
-  listAdminReports(): Promise<AdminReport[]>;
+  listAdminReports(options?: { includeRecentlyExpiredAt?: number }): Promise<AdminReport[]>;
   setAdminReportRemoved(id: string, removed: boolean): Promise<boolean>;
   setAdminReportCleared(id: string, cleared: boolean): Promise<boolean>;
   getPinPhoto(id: string | null, actorHash: string): Promise<{ reference: string | null; retryAfter: number }>;

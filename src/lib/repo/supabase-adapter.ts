@@ -257,10 +257,16 @@ export class SupabaseRepository implements DataRepository {
     return zone ? listVisiblePins(`eq.${zone.id}`, includeRecent) : [];
   }
 
-  async listAdminReports(): Promise<AdminReport[]> {
+  async listAdminReports({ includeRecentlyExpiredAt }: { includeRecentlyExpiredAt?: number } = {}): Promise<AdminReport[]> {
+    const now = includeRecentlyExpiredAt === undefined ? "now" : new Date(includeRecentlyExpiredAt).toISOString();
+    const conditions = [`and(status.in.(active,cleared),expires_at.gt.${now})`, "status_before_admin_removal.not.is.null"];
+    if (includeRecentlyExpiredAt !== undefined) {
+      const cutoff = new Date(recentReportCutoff(includeRecentlyExpiredAt)).toISOString();
+      conditions.push(`and(status.in.(active,expired),category.neq.cleared,expires_at.gt.${cutoff},expires_at.lte.${now})`);
+    }
     const rows = await listPinRows<PinRow & { status_before_admin_removal: PinRow["status"] | null }>({
       select: `${PIN_SELECT},status_before_admin_removal`,
-      or: "(and(status.in.(active,cleared),expires_at.gt.now),status_before_admin_removal.not.is.null)",
+      or: `(${conditions.join(",")})`,
       order: "created_at.desc,id.asc",
     });
     return rows.map((row) => ({ ...toPin(row), adminRemoved: row.status_before_admin_removal !== null }));
