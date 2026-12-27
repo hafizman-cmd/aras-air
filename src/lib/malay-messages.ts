@@ -207,6 +207,7 @@ export const malayMessages = {
   "Reports at this spot": "Laporan di lokasi ini",
   "No reports are currently visible at this spot.": "Tiada laporan yang dipaparkan di lokasi ini buat masa ini.",
   "Zoom out": "Zum keluar",
+  "Show all reports": "Paparkan semua laporan",
   "Find my location": "Cari lokasi saya",
   "Use my location": "Guna lokasi saya",
   "Map severity legend": "Petunjuk risiko pada peta",

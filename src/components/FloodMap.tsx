@@ -3,7 +3,7 @@
 import { useLanguage } from "@/components/LanguageProvider";
 import { translate, type Language, type Message } from "@/lib/language";
 import L from "leaflet";
-import { Crosshair, LocateFixed, Minus, Plus, RotateCw } from "lucide-react";
+import { Crosshair, LocateFixed, Maximize, Minus, Plus, RotateCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { getReportPresentation } from "@/lib/categories";
 import { OFFLINE_TILES_ENABLED, TILE_ATTRIBUTION, TILE_URL_TEMPLATE } from "@/lib/constants";
@@ -26,6 +26,8 @@ interface FloodMapProps {
   nowMs: number;
   onSelectPin?: (pinId: string) => void;
   onSelectReportGroup?: (pinIds: string[]) => void;
+  onShowAllReports?: () => void;
+  reportFit?: { id: number; refreshed: boolean };
   onPickLocation: (coords: { lat: number; lng: number }) => void;
   onMapCenterChange?: (coords: MapView) => void;
   onLocate?: (view: MapView) => void;
@@ -34,6 +36,17 @@ interface FloodMapProps {
   priorityPinId?: string;
   coveragePreviewKm?: number;
   reportZones?: readonly Zone[];
+}
+
+function framePublicZone(map: L.Map, zone: Zone, options: L.FitBoundsOptions) {
+  if (!zone.slug) {
+    map.fitBounds(MALAYSIA_BOUNDS, { ...options, padding: [20, 20] });
+  } else if (zone.corridorRadiusKm > 0) {
+    const bounds = L.latLng(zone.centerLat, zone.centerLng).toBounds(zone.corridorRadiusKm * 2000);
+    map.fitBounds(bounds, options);
+  } else {
+    map.setView([zone.centerLat, zone.centerLng], zone.defaultZoom, options);
+  }
 }
 
 function groupOverlappingPins(map: L.Map, pins: readonly HazardPin[], zoom: number) {
@@ -110,6 +123,8 @@ export default function FloodMap({
   nowMs,
   onSelectPin,
   onSelectReportGroup,
+  onShowAllReports,
+  reportFit,
   onPickLocation,
   onMapCenterChange,
   onLocate,
@@ -121,12 +136,14 @@ export default function FloodMap({
 }: FloodMapProps) {
   const { language, t } = useLanguage();
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const zoomOutButtonRef = useRef<HTMLButtonElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const tileLayerRef = useRef<L.TileLayer | null>(null);
   const markersLayerRef = useRef<L.LayerGroup | null>(null);
   const pickedMarkerRef = useRef<L.Marker | null>(null);
   const coverageCircleRef = useRef<L.Circle | null>(null);
   const framedZoneSlugRef = useRef<string | null>(null);
+  const lastReportFitRef = useRef<{ id: number; awaitingRefresh: boolean } | null>(null);
   const pickModeRef = useRef<boolean>(pickLocationMode);
   const pickedCoordsRef = useRef(pickedCoords);
   const onPickLocationRef = useRef(onPickLocation);
@@ -217,7 +234,11 @@ export default function FloodMap({
         });
       }
     };
+    const cancelReportRefit = () => {
+      if (lastReportFitRef.current) lastReportFitRef.current.awaitingRefresh = false;
+    };
     map.on("click", handleMapClick);
+    map.on("movestart", cancelReportRefit);
     map.on("moveend", handleMoveEnd);
 
     mapRef.current = map;
@@ -236,6 +257,7 @@ export default function FloodMap({
       window.clearTimeout(tileTimeout);
       tileLayer.off(tileEvents);
       map.off("click", handleMapClick);
+      map.off("movestart", cancelReportRefit);
       map.off("moveend", handleMoveEnd);
       map.remove();
       mapRef.current = null;
@@ -244,11 +266,12 @@ export default function FloodMap({
       pickedMarkerRef.current = null;
       coverageCircleRef.current = null;
       framedZoneSlugRef.current = null;
+      lastReportFitRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Frame each view once. Updates to report data must not move the camera.
+  // Frame each zone on entry, independently of the report overview control.
   useEffect(() => {
     const map = mapRef.current;
     if (!map || framedZoneSlugRef.current === zone.slug) return;
@@ -262,7 +285,7 @@ export default function FloodMap({
     map.invalidateSize({ animate: false });
     const options = { padding: L.point(42, 42), maxZoom: STREET_ZOOM, animate };
     if (!zone.slug) {
-      map.fitBounds(MALAYSIA_BOUNDS, { ...options, padding: L.point(20, 20) });
+      framePublicZone(map, zone, options);
       return;
     }
     const now = Date.now();
@@ -270,12 +293,35 @@ export default function FloodMap({
       .map((pin): L.LatLngTuple => [pin.lat, pin.lng]) ?? [];
     if (locations.length) {
       map.fitBounds(L.latLngBounds(locations), options);
-    } else if (zone.corridorRadiusKm > 0) {
-      map.fitBounds(L.latLng(zone.centerLat, zone.centerLng).toBounds(zone.corridorRadiusKm * 2000), options);
     } else {
-      map.setView([zone.centerLat, zone.centerLng], zone.defaultZoom, { animate });
+      framePublicZone(map, zone, options);
     }
   }, [fitPublicView, focusPins, zone]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !reportFit || selectedPinId || pickLocationMode) return;
+    const previousFit = lastReportFitRef.current;
+    const firstFit = previousFit?.id !== reportFit.id;
+    if (!firstFit && !(previousFit?.awaitingRefresh && reportFit.refreshed)) return;
+
+    // Measure the map after the report sheet has collapsed.
+    const frame = window.requestAnimationFrame(() => {
+      if (!firstFit && !previousFit?.awaitingRefresh) return;
+      map.invalidateSize({ animate: false });
+      const bounds = L.latLngBounds(pins.map((pin): L.LatLngTuple => [pin.lat, pin.lng]));
+      const options = { padding: L.point(42, 42), maxZoom: CLUSTER_MAX_ZOOM, animate: false };
+      if (firstFit) {
+        map.stop();
+        if (bounds.isValid()) map.fitBounds(bounds, options);
+        else framePublicZone(map, zone, options);
+      } else if (bounds.isValid() && !map.getBounds().contains(bounds)) {
+        map.fitBounds(bounds, options);
+      }
+      lastReportFitRef.current = { id: reportFit.id, awaitingRefresh: !reportFit.refreshed };
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [reportFit, pins, pickLocationMode, selectedPinId, zone]);
 
   // Place readable severity labels at each reported location.
   useEffect(() => {
@@ -532,9 +578,23 @@ export default function FloodMap({
           <button type="button" className="action icon-action" aria-label={t("Zoom in")} onClick={() => mapRef.current?.zoomIn()}>
             <Plus size={20} aria-hidden="true" />
           </button>
-          <button type="button" className="action icon-action" aria-label={t("Zoom out")} onClick={() => mapRef.current?.zoomOut()}>
+          <button ref={zoomOutButtonRef} type="button" className="action icon-action" aria-label={t("Zoom out")} onClick={() => mapRef.current?.zoomOut()}>
             <Minus size={20} aria-hidden="true" />
           </button>
+          {selectedPinId && onShowAllReports && !pickLocationMode && (
+            <button
+              type="button"
+              className="action icon-action map-fit-reports"
+              aria-label={t("Show all reports")}
+              title={t("Show all reports")}
+              onClick={(event) => {
+                if (document.activeElement === event.currentTarget) zoomOutButtonRef.current?.focus({ preventScroll: true });
+                onShowAllReports();
+              }}
+            >
+              <Maximize size={19} aria-hidden="true" />
+            </button>
+          )}
         </div>
         {!isCoveragePreview && (
           <button type="button" className="action icon-action" aria-label={t("Find my location")} onClick={handleLocate}>

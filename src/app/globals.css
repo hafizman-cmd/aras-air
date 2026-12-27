@@ -909,6 +909,7 @@ fieldset:disabled .upload-photo { opacity: .65; cursor: default; }
     border-left: 1px solid var(--line);
   }
   .dispatch-workspace[data-panel-expanded="true"] .map-caption { right: 158px; }
+  .dispatch-workspace[data-panel-expanded="true"] .map-surface:has(.map-fit-reports) .map-caption { right: 202px; }
   .dispatch-workspace[data-panel-expanded="true"] .sheet-peek { display: none; }
   .map-frame .leaflet-bottom { bottom: 7px; }
   .sheet-grip { display: grid; place-items: center; height: 11px; flex: 0 0 auto; touch-action: none; }
@@ -968,6 +969,7 @@ fieldset:disabled .upload-photo { opacity: .65; cursor: default; }
   .map-controls, .zoom-controls { display: flex; }
   .zoom-controls .action + .action { border-top: 0; border-left: 1px solid var(--line); }
   .map-caption { right: 158px; }
+  .map-surface:has(.map-fit-reports) .map-caption { right: 202px; }
   .map-legend { display: none; }
 }
 

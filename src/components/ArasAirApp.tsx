@@ -105,6 +105,8 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
   const [reportGroup, setReportGroup] = useState<{ ids: Set<string>; nearby: boolean }>();
   const [pickingLocation, setPickingLocation] = useState(false);
   const [selectedPinId, setSelectedPinId] = useState<string | null>(null);
+  const [reportFit, setReportFit] = useState<{ id: number; zoneSlug: string; refreshed: boolean }>();
+  const reportFitId = reportFit?.zoneSlug === zone.slug ? reportFit.id : 0;
   const [submittedPhoto, setSubmittedPhoto] = useState<{ pinId: string; url: string } | null>(null);
 
   const [categoryFilter, setCategoryFilter] = useState<ReportCategory | "all">("all");
@@ -154,6 +156,12 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
   const pinMutationVersion = useRef(0);
   activeZoneRef.current = zone.slug;
 
+  const markReportFitRefreshed = useCallback((id: number) => {
+    setReportFit((current) => current?.id === id && !current.refreshed
+      ? { ...current, refreshed: true }
+      : current);
+  }, []);
+
   const showNotice = useCallback((msg: string) => {
     setNotice(msg);
     if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
@@ -195,10 +203,11 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
 
   const entryZoneSlug = zone.slug !== initialZone.slug ? zone.slug : "";
   const activeSlug = zone.slug;
+  const zoneFitId = activeSlug ? reportFitId : 0;
   useEffect(() => {
     if (!activeSlug || (!isOnline && !entryZoneSlug)) return;
     const controller = new AbortController();
-    const load = async () => {
+    const load = async (fitId = 0) => {
       const version = pinMutationVersion.current;
       try {
         const response = await fetch(`/api/zones/${encodeURIComponent(activeSlug)}?recent=1`, {
@@ -213,17 +222,18 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
           const ids = new Set(retained.map((pin) => pin.id));
           return [...retained, ...data.pins.filter((pin) => !ids.has(pin.id))];
         });
+        if (fitId) markReportFitRefreshed(fitId);
       } catch {
         // The existing offline refresh can restore a saved corridor snapshot.
       }
     };
-    if (entryZoneSlug) void load();
+    if (entryZoneSlug || zoneFitId) void load(zoneFitId);
     const poll = isOnline ? window.setInterval(() => void load(), 30_000) : undefined;
     return () => {
       controller.abort();
       window.clearInterval(poll);
     };
-  }, [activeSlug, entryZoneSlug, isOnline]);
+  }, [activeSlug, entryZoneSlug, isOnline, zoneFitId, markReportFitRefreshed]);
 
   useEffect(() => {
     setActiveTab("overview");
@@ -414,10 +424,11 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
   const pinsUrl = hasActiveZone
     ? `/api/pins?recent=1&nearby=1&lat=${currentMapCenter.lat.toFixed(5)}&lng=${currentMapCenter.lng.toFixed(5)}${selectedPinId && !selectedPinId.startsWith("pending-") ? `&selected=${encodeURIComponent(selectedPinId)}` : ""}`
     : "/api/pins?recent=1";
+  const overviewFitId = hasActiveZone ? 0 : reportFitId;
   useEffect(() => {
     if (!isOnline) return;
     const controller = new AbortController();
-    const refresh = async () => {
+    const refresh = async (fitId = 0) => {
       const version = pinMutationVersion.current;
       try {
         const response = await fetch(pinsUrl, { signal: controller.signal, cache: "no-store" });
@@ -432,18 +443,20 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
         }
         setPins((prev) => [...data.pins, ...prev.filter((pin) => !ids.has(pin.id) &&
           (pin.isPendingSync || (hasActiveZone && pin.zoneSlug !== null)))]);
+        if (fitId) markReportFitRefreshed(fitId);
       } catch {
         // Keep the visible reports during network interruptions.
       }
     };
-    const start = window.setTimeout(() => void refresh(), 300);
+    const start = overviewFitId ? undefined : window.setTimeout(() => void refresh(), 300);
+    if (overviewFitId) void refresh(overviewFitId);
     const poll = window.setInterval(() => void refresh(), 30_000);
     return () => {
       window.clearTimeout(start);
       window.clearInterval(poll);
       controller.abort();
     };
-  }, [pinsUrl, hasActiveZone, isOnline]);
+  }, [pinsUrl, hasActiveZone, isOnline, overviewFitId, markReportFitRefreshed]);
 
   const visiblePins = useMemo(() => pins.filter((pin) => {
     const status = getEffectiveStatus(pin, nowMs);
@@ -527,6 +540,13 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
     setGuideOpen(null);
     setActiveTab("group");
     setExpanded(true);
+  };
+
+  const handleShowAllReports = () => {
+    setActiveTab("overview");
+    setExpanded(false);
+    setSelectedPinId(null);
+    setReportFit((current) => ({ id: (current?.id ?? 0) + 1, zoneSlug: zone.slug, refreshed: false }));
   };
 
   const openZone = useCallback((target: Zone | null) => {
@@ -872,6 +892,8 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
             onLocate={setLocatedView}
             onSelectPin={handleSelectPin}
             onSelectReportGroup={handleSelectReportGroup}
+            onShowAllReports={handleShowAllReports}
+            reportFit={!loadingZone && reportFitId ? reportFit : undefined}
             onPickLocation={setPickedCoords}
             onMapCenterChange={setCurrentMapCenter}
           />
