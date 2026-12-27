@@ -802,8 +802,16 @@ fieldset:disabled .upload-photo { opacity: .65; cursor: default; }
     align-items: center;
     gap: 5px;
   }
-  .mode-switch { padding: 2px; }
-  .mode-switch button { min-height: 36px; gap: 4px; padding: 0 9px; font-size: 12px; }
+  .mode-switch { min-width: min-content; padding: 2px; }
+  .mode-switch button {
+    flex-wrap: wrap;
+    align-content: center;
+    min-height: 36px;
+    gap: 0 4px;
+    padding: 0 9px;
+    font-size: 12px;
+    line-height: 1.25;
+  }
   .header-utilities { gap: 6px; }
   .guide-trigger { width: 34px; }
   .feedback-trigger { width: 34px; padding-inline: 0; }
