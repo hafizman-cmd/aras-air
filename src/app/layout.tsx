@@ -2,8 +2,10 @@ import type { Metadata, Viewport } from "next";
 import { LanguageProvider } from "@/components/LanguageProvider";
 import { MapAnalytics } from "@/components/MapAnalytics";
 import { PwaRegistrar } from "@/components/PwaRegistrar";
+import { ThemeProvider } from "@/components/ThemeProvider";
 import { languageTag, manifestPath, translate } from "@/lib/language";
 import { getServerLanguage } from "@/lib/server-language";
+import { themeInitScript } from "@/lib/theme";
 import "./globals.css";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -34,7 +36,6 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#F7F6F2",
 };
 
 export default async function RootLayout({
@@ -44,10 +45,15 @@ export default async function RootLayout({
 }>) {
   const language = await getServerLanguage();
   return (
-    <html lang={languageTag[language]}>
+    <html lang={languageTag[language]} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
+      </head>
       <body>
         <PwaRegistrar />
-        <LanguageProvider initialLanguage={language}>{children}</LanguageProvider>
+        <LanguageProvider initialLanguage={language}>
+          <ThemeProvider>{children}</ThemeProvider>
+        </LanguageProvider>
         {process.env.VERCEL_ENV === "production" && <MapAnalytics />}
       </body>
     </html>

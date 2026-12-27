@@ -1,5 +1,6 @@
 import { Localized } from "@/components/LanguageProvider";
 import { LanguageSwitch } from "@/components/LanguageSwitch";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { ArrowLeft, ArrowRight, CheckCircle2, ClipboardList, Layers, List, MessageSquare, Plus, ShieldCheck } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -31,6 +32,7 @@ function AdminHeader({ title }: { title: Message }) {
       </div>
       <div className="admin-actions">
         <LanguageSwitch />
+        <ThemeToggle />
         <Link href="/" className="action" prefetch={false}><Localized message="Public map" /> <ArrowRight size={16} aria-hidden="true" /></Link>
         <form action={signOutAdmin}><button type="submit" className="action"><Localized message="Sign out" /></button></form>
       </div>
@@ -79,7 +81,10 @@ export default async function AdminPage({ searchParams }: {
       <main className="admin-login">
         <div className="flex items-center justify-between gap-2">
           <Link href="/" className="action action-quiet"><ArrowLeft size={16} aria-hidden="true" /> <Localized message="Public map" /></Link>
-          <LanguageSwitch />
+          <div className="flex items-center gap-2">
+            <LanguageSwitch />
+            <ThemeToggle />
+          </div>
         </div>
         <div>
           <ShieldCheck size={25} aria-hidden="true" />

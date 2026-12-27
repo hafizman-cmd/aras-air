@@ -88,9 +88,9 @@ function buildPinIcon(pin: HazardPin, selected: boolean, priority: boolean, nowM
 function buildCrosshairIcon(): L.DivIcon {
   const html = `
     <div style="width:28px;height:28px;transform:translate(-50%,-50%);position:relative;">
-      <div style="position:absolute;left:50%;top:0;bottom:0;width:2px;margin-left:-1px;background:#B42318;"></div>
-      <div style="position:absolute;top:50%;left:0;right:0;height:2px;margin-top:-1px;background:#B42318;"></div>
-      <div style="position:absolute;left:8px;top:8px;width:12px;height:12px;border:2px solid #14171A;background:#FFFFFF;"></div>
+      <div style="position:absolute;left:50%;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--danger);"></div>
+      <div style="position:absolute;top:50%;left:0;right:0;height:2px;margin-top:-1px;background:var(--danger);"></div>
+      <div style="position:absolute;left:8px;top:8px;width:12px;height:12px;border:2px solid var(--ink);background:var(--surface);"></div>
     </div>
   `;
   return L.divIcon({
@@ -427,8 +427,8 @@ export default function FloodMap({
     for (const zone of reportZones) {
       const circle = L.circle([zone.centerLat, zone.centerLng], {
         radius: zone.corridorRadiusKm * 1000,
-        color: "#165b55",
-        fillColor: "#278576",
+        color: "var(--map-coverage-stroke)",
+        fillColor: "var(--map-coverage-fill)",
         fillOpacity: 0.22,
         weight: 2,
         interactive: false,
@@ -458,8 +458,8 @@ export default function FloodMap({
     } else {
       coverageCircleRef.current = L.circle(center, {
         radius,
-        color: "#165b55",
-        fillColor: "#278576",
+        color: "var(--map-coverage-stroke)",
+        fillColor: "var(--map-coverage-fill)",
         fillOpacity: 0.22,
         weight: 2,
         interactive: false,

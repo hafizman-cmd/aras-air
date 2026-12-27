@@ -10,10 +10,16 @@ const OFFLINE_PAGE = `<!doctype html>
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Aras Air</title>
   <style>
-    body { font-family: system-ui, sans-serif; background: #f5f4f0; color: #14171a; padding: 24px; }
+    :root { color-scheme: light; background: #f7f6f2; color: #24343b; }
+    :root[data-theme="dark"] { color-scheme: dark; background: #111918; color: #e9f2ef; }
+    body { font-family: system-ui, sans-serif; padding: 24px; }
     [lang="en-MY"] #ms, [lang="ms-MY"] #en { display: none; }
   </style>
   <script>
+    let theme;
+    try { theme = localStorage.getItem("arasair_theme"); } catch {}
+    document.documentElement.dataset.theme = theme === "light" || theme === "dark" ? theme
+      : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
     if (document.cookie.split("; ").includes("aras-air-language=ms")) {
       document.documentElement.lang = "ms-MY";
     }

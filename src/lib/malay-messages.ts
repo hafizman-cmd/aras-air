@@ -73,6 +73,7 @@ export const malayMessages = {
   "This feedback changed while you were editing. Refresh the inbox and try again.": "Maklum balas ini berubah semasa anda menyunting. Muat semula peti masuk dan cuba lagi.",
   "The end date must be on or after the start date.": "Tarikh akhir mesti sama atau selepas tarikh mula.",
   "Language": "Bahasa",
+  "Dark mode": "Mod gelap",
   "Change zone. Current zone: {0}": "Tukar zon. Zon semasa: {0}",
   "Flood mode": "Jenis banjir",
   "Flash": "Kilat",

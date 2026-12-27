@@ -7,6 +7,7 @@ import type { FeedbackScreen } from "@/lib/feedback";
 import type { FloodMode, Zone } from "@/lib/types";
 import { FeedbackDialog } from "./FeedbackDialog";
 import { LanguageSwitch } from "./LanguageSwitch";
+import { ThemeToggle } from "./ThemeToggle";
 
 interface TopBarProps {
   zone: Zone;
@@ -58,6 +59,7 @@ export function TopBar({
             <span className="connection-label">{isOnline ? t("Online") : t("Offline")}</span>
           </div>
           <LanguageSwitch />
+          <ThemeToggle />
           <button
             type="button"
             className="action action-quiet icon-action guide-trigger"
