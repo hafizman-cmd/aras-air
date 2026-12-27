@@ -28,6 +28,7 @@ export function PinDetailPanel({ pin, nowMs, isOnline, photoPreview, onPhotoSett
   const status = getEffectiveStatus(pin, nowMs);
   const { label, tone } = getReportPresentation(pin.category, status, language);
   const ttl = formatTtlBadge(pin, nowMs, language);
+  const clearedWarning = status === "cleared" && pin.category !== "cleared";
 
   return (
     <div className="panel-stack">
@@ -43,6 +44,14 @@ export function PinDetailPanel({ pin, nowMs, isOnline, photoPreview, onPhotoSett
           {pin.zoneSlug === null && <span className="report-meta">{t("Outside a zone")}</span>}
         </div>
         <h2 className="mt-2 text-lg leading-snug font-bold">{pin.streetName}</h2>
+        {clearedWarning && (
+          <>
+            {pin.adminClearedAt && (
+              <time className="report-meta" dateTime={pin.adminClearedAt}>{t("Cleared {0}", formatMytStamp(pin.adminClearedAt))}</time>
+            )}
+            <h3 className="field-label mt-2">{t("Original warning")}</h3>
+          </>
+        )}
         <p className="report-secondary">{pin.title}</p>
       </div>
       <div className="utility-card report-conditions">
@@ -79,7 +88,7 @@ export function PinDetailPanel({ pin, nowMs, isOnline, photoPreview, onPhotoSett
           preview={photoPreview} onSettled={onPhotoSettled} />
           : <p className="report-meta">{t("Reconnect to load field photos.")}</p>
       )}
-      {ttl.isExpired ? (
+      {ttl.isExpired || clearedWarning ? (
         <button type="button" className="action action-primary" onClick={onReportCurrent}>
           {t(hasReportDraft ? "Back to draft" : "Report current conditions")}
         </button>

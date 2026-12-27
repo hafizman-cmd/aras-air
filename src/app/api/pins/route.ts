@@ -7,7 +7,7 @@ import { createPinSchema } from "@/lib/guardrails/validation";
 import { PinPhotoError } from "@/lib/media/pin-photo";
 import { getRepository } from "@/lib/repo";
 import { SupabaseError } from "@/lib/supabase/admin";
-import { isActivePublicPin, isRecentlyExpiredPin } from "@/lib/time";
+import { isActivePublicPin, isAdminClearedPublicPin, isCurrentPublicPin, isRecentlyExpiredPin } from "@/lib/time";
 import type { HazardPin } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -34,7 +34,7 @@ async function readPins(request: Request) {
   const generatedAt = new Date(now).toISOString();
   const includeRecent = url.searchParams.get("recent") === "1";
   const isVisible = (pin: HazardPin) =>
-    isActivePublicPin(pin, now) || (includeRecent && isRecentlyExpiredPin(pin, now));
+    isCurrentPublicPin(pin, now) || (includeRecent && isRecentlyExpiredPin(pin, now));
   if (url.searchParams.get("nearby") === "1") {
     const latitude = url.searchParams.get("lat")?.trim();
     const longitude = url.searchParams.get("lng")?.trim();
@@ -50,10 +50,11 @@ async function readPins(request: Request) {
       .filter(({ distance }) => distance <= NEARBY_REPORT_RADIUS_KM * 1000)
       .sort((a, b) => a.distance - b.distance);
     const active = nearbyPins.filter(({ pin }) => isActivePublicPin(pin, now)).slice(0, 50);
+    const cleared = nearbyPins.filter(({ pin }) => isAdminClearedPublicPin(pin, now)).slice(0, 50);
     const recent = nearbyPins.filter(({ pin }) => isRecentlyExpiredPin(pin, now)).slice(0, 50);
     const selectedId = url.searchParams.get("selected");
     const selectedPin = selectedId ? visiblePins.find((pin) => pin.id === selectedId) : undefined;
-    return NextResponse.json({ pins: [...active, ...recent].map(({ pin }) => pin), selectedPin, generatedAt });
+    return NextResponse.json({ pins: [...active, ...cleared, ...recent].map(({ pin }) => pin), selectedPin, generatedAt });
   }
 
   const [pins, zones] = await Promise.all([repo.listPins(zoneSlug, includeRecent), zoneSlug ? [] : repo.listZones()]);

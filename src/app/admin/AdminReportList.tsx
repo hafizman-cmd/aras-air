@@ -89,7 +89,7 @@ function ReportRow({ report, nowMs, outsideZones, zoneNames }: {
                   onClick={() => {
                     if (status === "cleared") review({ cleared: false });
                     else { setConfirming("clear"); setError(undefined); }
-                  }}>{t(status === "active" ? "Clear warning" : "Reopen warning")}</button>
+                  }}>{t(status === "active" ? "Mark location clear" : "Reopen warning")}</button>
               )}
               <button type="button" className="action" disabled={pending || confirming !== null}
                 onClick={() => { setConfirming("remove"); setError(undefined); }}>{t("Remove from public map")}</button>
@@ -99,7 +99,7 @@ function ReportRow({ report, nowMs, outsideZones, zoneNames }: {
       </div>
       {confirming && !report.adminRemoved && (
         <div className="panel-stack mt-2">
-          <p className="report-meta">{t(confirming === "clear" ? "Mark this warning as cleared?" : "Remove this report from the public map? You can restore it later.")}</p>
+          <p className="report-meta">{t(confirming === "clear" ? "Mark this location as clear on the public map until the report expires?" : "Remove this report from the public map? You can restore it later.")}</p>
           <div className="flex flex-wrap gap-2">
             <button type="button" className="action action-primary" disabled={pending}
               onClick={() => review(confirming === "clear" ? { cleared: true } : { removed: true })}>

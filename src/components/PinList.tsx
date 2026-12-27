@@ -70,6 +70,7 @@ export function PinRows({ pins, selectedPinId, nowMs, onSelectPin }: PinRowsProp
         const status = getEffectiveStatus(pin, nowMs);
         const { label, tone } = getReportPresentation(pin.category, status, language);
         const ttl = formatTtlBadge(pin, nowMs, language);
+        const clearedWarning = status === "cleared" && pin.category !== "cleared";
         return (
           <li key={pin.id}>
             <button type="button" className="report-row" data-selected={pin.id === selectedPinId} onClick={() => onSelectPin(pin.id)}>
@@ -78,13 +79,17 @@ export function PinRows({ pins, selectedPinId, nowMs, onSelectPin }: PinRowsProp
                 <span className={ttl.isExpired ? "severity-label" : "report-meta"} data-tone={ttl.isExpired ? "expired" : undefined}>{ttl.label}</span>
               </span>
               <strong className="report-street">{pin.streetName}</strong>
-              <span className="report-secondary">{pin.title}</span>
+              {!clearedWarning && <span className="report-secondary">{pin.title}</span>}
               {ttl.isExpired ? (
                 <span className="report-meta">
                   <time dateTime={pin.createdAt}>{t("Posted {0}", formatMytStamp(pin.createdAt))}</time>
                   {" · "}
                   <time dateTime={pin.expiresAt}>{t("Expired {0}", formatMytStamp(pin.expiresAt))}</time>
                 </span>
+              ) : clearedWarning ? (
+                pin.adminClearedAt && <time className="report-meta" dateTime={pin.adminClearedAt}>
+                  {t("Cleared {0}", formatMytStamp(pin.adminClearedAt))}
+                </time>
               ) : (
                 <span className="report-meta">
                   {pin.zoneSlug === null && t("Outside a zone · ")}

@@ -4,7 +4,7 @@ import { sanitizePinPhoto } from "../media/pin-photo";
 import { computeZoneSummary } from "../share";
 import { supabaseAdmin } from "../supabase/admin";
 import { uploadPinPhoto } from "../supabase/pin-photos";
-import { isActivePublicPin, isRecentlyExpiredPin, recentReportCutoff } from "../time";
+import { isCurrentPublicPin, isRecentlyExpiredPin, recentReportCutoff } from "../time";
 import type {
   AdminZone,
   CreatePinInput,
@@ -59,6 +59,7 @@ interface PinRow {
   ttl_minutes: number;
   expires_at: string;
   status: HazardPin["status"];
+  admin_cleared_at: string | null;
   confirm_count: number;
   cleared_count: number;
   flag_count: number;
@@ -71,7 +72,7 @@ const PIN_SELECT = [
   "id", "zone_id", "zone:zones(slug)", "mode", "category", "title", "street_name",
   "note", "detour_note", "depth_cm", "passability", "lat", "lng", "reporter_label",
   "has_photo", "ttl_minutes", "expires_at", "status", "confirm_count",
-  "cleared_count", "flag_count", "last_confirmed_at", "created_at", "updated_at",
+  "cleared_count", "flag_count", "last_confirmed_at", "created_at", "updated_at", "admin_cleared_at",
 ].join(",");
 
 function toZone(row: ZoneRow): Zone {
@@ -112,6 +113,7 @@ function toPin(row: PinRow): HazardPin {
     ttlMinutes: row.ttl_minutes,
     expiresAt: row.expires_at,
     status: row.status,
+    adminClearedAt: row.status === "cleared" ? row.admin_cleared_at ?? undefined : undefined,
     confirmCount: row.confirm_count,
     clearedCount: row.cleared_count,
     flagCount: row.flag_count,
@@ -130,10 +132,18 @@ async function pinAlreadySubmitted(key: string) {
 
 async function listVisiblePins(zoneFilter: string | undefined, includeRecent: boolean): Promise<HazardPin[]> {
   const now = Date.now();
+  const nowIso = new Date(now).toISOString();
+  const conditions = [
+    `and(status.eq.active,expires_at.gt.${nowIso})`,
+    `and(status.eq.cleared,category.neq.cleared,expires_at.gt.${nowIso})`,
+  ];
+  if (includeRecent) {
+    const cutoff = new Date(recentReportCutoff(now)).toISOString();
+    conditions.push(`and(status.in.(active,expired),category.neq.cleared,expires_at.gt.${cutoff},expires_at.lte.${nowIso})`);
+  }
   const query: Record<string, string> = {
     select: PIN_SELECT,
-    status: includeRecent ? "in.(active,expired)" : "eq.active",
-    expires_at: includeRecent ? `gt.${new Date(recentReportCutoff(now)).toISOString()}` : "gt.now",
+    or: `(${conditions.join(",")})`,
     order: "updated_at.desc,id.asc",
   };
   if (zoneFilter) query.zone_id = zoneFilter;
@@ -146,7 +156,7 @@ async function listVisiblePins(zoneFilter: string | undefined, includeRecent: bo
   if (!includeRecent) return pins;
   return pins.flatMap((pin): HazardPin[] => {
     if (isRecentlyExpiredPin(pin, now)) return [{ ...pin, status: "expired" }];
-    return isActivePublicPin(pin, now) ? [pin] : [];
+    return isCurrentPublicPin(pin, now) ? [pin] : [];
   });
 }
 

@@ -1,7 +1,7 @@
 import { ArasAirApp } from "@/components/ArasAirApp";
 import { MALAYSIA_OVERVIEW } from "@/lib/constants";
 import { getRepository } from "@/lib/repo";
-import { isActivePublicPin, isRecentlyExpiredPin } from "@/lib/time";
+import { isCurrentPublicPin, isRecentlyExpiredPin } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +15,7 @@ export default async function HomePage({ searchParams }: {
   const publishedSlugs = new Set(zones.map(({ slug }) => slug));
   const now = Date.now();
   const pins = payload?.pins ?? (await repo.listPins(undefined, true)).filter((pin) =>
-    (isActivePublicPin(pin, now) || isRecentlyExpiredPin(pin, now)) &&
+    (isCurrentPublicPin(pin, now) || isRecentlyExpiredPin(pin, now)) &&
     (pin.zoneSlug === null || publishedSlugs.has(pin.zoneSlug))
   );
 

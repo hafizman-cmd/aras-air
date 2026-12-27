@@ -74,6 +74,7 @@ export interface HazardPin {
   ttlMinutes: number;
   expiresAt: string;
   status: PinStatus;
+  adminClearedAt?: string;
   confirmCount: number;
   clearedCount: number;
   flagCount?: number;

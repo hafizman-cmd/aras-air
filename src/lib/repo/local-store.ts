@@ -8,7 +8,7 @@ import { checkRateLimit } from "../guardrails/rate-limit";
 import { PIN_PHOTO_MIME_TYPE, sanitizePinPhoto } from "../media/pin-photo";
 import { buildSeedData } from "../seed";
 import { computeZoneSummary } from "../share";
-import { getEffectiveStatus, isActivePublicPin, isPinPhotoVisible, isRecentlyExpiredPin } from "../time";
+import { getEffectiveStatus, isCurrentPublicPin, isPinPhotoVisible, isRecentlyExpiredPin } from "../time";
 import type {
   CreatePinInput,
   CreateZoneInput,
@@ -294,6 +294,7 @@ export class LocalRepository implements DataRepository {
     const pins = state.pins
       .filter((p) => p.zoneSlug === slug && p.status !== "hidden")
       .map((p) => withNormalizedStatus(p, nowMs))
+      .filter((p) => p.status !== "cleared" || Date.parse(p.expiresAt) > nowMs)
       .filter((p) => !includeRecent || p.status !== "expired" || isRecentlyExpiredPin(p, nowMs))
       .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
 
@@ -310,7 +311,7 @@ export class LocalRepository implements DataRepository {
     const nowMs = Date.now();
     return state.pins
       .filter((p) => zoneSlug === undefined || p.zoneSlug === zoneSlug)
-      .filter((p) => !includeRecent || isActivePublicPin(p, nowMs) || isRecentlyExpiredPin(p, nowMs))
+      .filter((p) => !includeRecent || isCurrentPublicPin(p, nowMs) || isRecentlyExpiredPin(p, nowMs))
       .map((p) => withNormalizedStatus(p, nowMs))
       .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
   }
@@ -320,8 +321,7 @@ export class LocalRepository implements DataRepository {
     return this.getState().pins
       .filter((pin) => {
         if (pin.statusBeforeAdminRemoval !== undefined) return true;
-        return isActivePublicPin(pin, nowMs) ||
-          (pin.status === "cleared" && Date.parse(pin.expiresAt) > nowMs) ||
+        return isPinPhotoVisible(pin, nowMs) ||
           (includeRecentlyExpiredAt !== undefined && isRecentlyExpiredPin(pin, nowMs));
       })
       .map((pin) => ({
@@ -363,9 +363,10 @@ export class LocalRepository implements DataRepository {
     const pin = state.pins.find((item) => item.id === id);
     if (!pin || pin.category === "cleared" || !isPinPhotoVisible(pin, Date.now())) return false;
     const status = cleared ? "cleared" : "active";
-    if (pin.status === status) return true;
+    if (pin.status === status && (!cleared || pin.adminClearedAt)) return true;
 
-    const updated = { ...pin, status, updatedAt: new Date().toISOString() } satisfies LocalPin;
+    const now = new Date().toISOString();
+    const updated = { ...pin, status, adminClearedAt: cleared ? now : undefined, updatedAt: now } satisfies LocalPin;
     writeStoreChanges({ ...state, pins: state.pins.map((item) => item.id === id ? updated : item) });
     return true;
   }
@@ -527,7 +528,7 @@ export class LocalRepository implements DataRepository {
       pin.lastConfirmedAt = nowIso;
       // Extend TTL lightly when confirmed still active (at least +60m up to original TTL).
       const extended = nowMs + Math.min(pin.ttlMinutes, 120) * 60_000;
-      if (Date.parse(pin.expiresAt) < extended) {
+      if (pin.status === "active" && Date.parse(pin.expiresAt) < extended) {
         pin.expiresAt = new Date(extended).toISOString();
       }
     } else if (input.action === "clear") {

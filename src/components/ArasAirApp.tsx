@@ -460,6 +460,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
 
   const visiblePins = useMemo(() => pins.filter((pin) => {
     const status = getEffectiveStatus(pin, nowMs);
+    if (status === "cleared") return Date.parse(pin.expiresAt) > nowMs;
     return status !== "hidden" && (status !== "expired" || isRecentlyExpiredPin(pin, nowMs));
   }), [pins, nowMs]);
   const zonePins = useMemo(() => visiblePins.filter((pin) => pin.zoneSlug === zone.slug), [visiblePins, zone.slug]);
@@ -484,7 +485,8 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
     const matches = reportScopePins.filter((pin) => {
       const effectiveStatus = getEffectiveStatus(pin, nowMs);
       if (statusFilter !== "all" && effectiveStatus !== statusFilter) return false;
-      if (categoryFilter !== "all" && getReportCategory(pin.category) !== categoryFilter) return false;
+      const reportType = effectiveStatus === "cleared" ? "cleared" : getReportCategory(pin.category);
+      if (categoryFilter !== "all" && reportType !== categoryFilter) return false;
       if (q) {
         const hay = `${pin.streetName} ${pin.title} ${pin.note} ${pin.detourNote}`.toLowerCase();
         if (!hay.includes(q)) return false;

@@ -12,6 +12,14 @@ export function isActivePublicPin(pin: HazardPin, nowMs: number): boolean {
   return pin.status === "active" && Date.parse(pin.expiresAt) > nowMs;
 }
 
+export function isAdminClearedPublicPin(pin: HazardPin, nowMs: number): boolean {
+  return pin.status === "cleared" && pin.category !== "cleared" && Date.parse(pin.expiresAt) > nowMs;
+}
+
+export function isCurrentPublicPin(pin: HazardPin, nowMs: number): boolean {
+  return isActivePublicPin(pin, nowMs) || isAdminClearedPublicPin(pin, nowMs);
+}
+
 export function isRecentlyExpiredPin(pin: HazardPin, nowMs: number): boolean {
   const expiry = Date.parse(pin.expiresAt);
   return !pin.isPendingSync && getEffectiveStatus(pin, nowMs) === "expired" &&

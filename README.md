@@ -26,6 +26,8 @@ The **Review** tab lists active warnings with clear votes or flags. Moderators c
 
 Before deploying with Supabase, apply the [admin report views migration](supabase/migrations/20261227000300_admin_report_views.sql). The signed-in report list shows aggregate views from rollout onward. A public report detail open while online counts once per report in a browser tab session. Local development records the same totals in the JSON store.
 
+Apply the [admin-cleared map pins migration](supabase/migrations/20261227000400_admin_cleared_map_pins.sql) before deploying the map update. In **Admin → Reports**, **Mark location clear** keeps the pin on the public map as **Cleared** until its existing expiry. The clearing time is recorded for new changes.
+
 Use **Zone suggestions** to review the pins behind a suggestion, or choose **Start zone** under **Reports outside zones** to begin from any report. Adjust the area, choose which active reports to include, and publish the zone. **New zone** publishes an area directly. Dismissing a suggestion keeps its reports on the public map.
 
 For Supabase, apply the [zone publishing migration](supabase/migrations/20261223000400_publish_zone.sql) after the pin API migration and before deploying the app. It enables **New zone**, **Start zone**, and `POST /api/zones`. Automatic suggestions are available with the local data provider.
