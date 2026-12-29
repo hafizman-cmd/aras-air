@@ -3,8 +3,8 @@
 import { useLanguage } from "@/components/LanguageProvider";
 import { translate, type Language, type Message } from "@/lib/language";
 import L from "leaflet";
-import { Crosshair, LocateFixed, Maximize, Minus, Plus, RotateCw } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { LocateFixed, Maximize, Minus, Plus, RotateCw } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { getReportPresentation } from "@/lib/categories";
 import { OFFLINE_TILES_ENABLED, TILE_ATTRIBUTION, TILE_URL_TEMPLATE } from "@/lib/constants";
 import { isPointInZone } from "@/lib/geo";
@@ -151,6 +151,7 @@ export default function FloodMap({
   const onSelectReportGroupRef = useRef(onSelectReportGroup);
   const onMapCenterChangeRef = useRef(onMapCenterChange);
   const onLocateRef = useRef(onLocate);
+  const locateRequestRef = useRef(0);
   const [tileStatus, setTileStatus] = useState<"loading" | "ready" | "unavailable">("loading");
   const [locateMessage, setLocateMessage] = useState<Message | null>(null);
 
@@ -161,6 +162,15 @@ export default function FloodMap({
   onSelectReportGroupRef.current = onSelectReportGroup;
   onMapCenterChangeRef.current = onMapCenterChange;
   onLocateRef.current = onLocate;
+
+  const cancelLocate = useCallback(() => {
+    locateRequestRef.current += 1;
+    setLocateMessage(null);
+  }, []);
+
+  useEffect(() => {
+    cancelLocate();
+  }, [cancelLocate, pickLocationMode, zone.slug]);
 
   // Initialize Leaflet map once.
   useEffect(() => {
@@ -213,6 +223,7 @@ export default function FloodMap({
 
     const handleMapClick = (evt: L.LeafletMouseEvent) => {
       if (pickModeRef.current) {
+        cancelLocate();
         const { lat, lng } = evt.latlng.wrap();
         onPickLocationRef.current({
           lat: Number(lat.toFixed(6)),
@@ -329,6 +340,7 @@ export default function FloodMap({
     const layer = markersLayerRef.current;
     if (!map || !layer) return;
     const pickReportLocation = (pin: HazardPin) => {
+      cancelLocate();
       onPickLocationRef.current({ lat: Number(pin.lat.toFixed(6)), lng: Number(pin.lng.toFixed(6)) });
       if (fitPublicView && map.getZoom() < CLUSTER_MAX_ZOOM) {
         map.setView([pin.lat, pin.lng], CLUSTER_MAX_ZOOM, { animate: false });
@@ -419,7 +431,7 @@ export default function FloodMap({
     renderMarkers();
     map.on("zoomend", renderMarkers);
     return () => { map.off("zoomend", renderMarkers); };
-  }, [pins, selectedPinId, priorityPinId, nowMs, language, fitPublicView]);
+  }, [pins, selectedPinId, priorityPinId, nowMs, language, fitPublicView, cancelLocate]);
 
   const selectedPin = selectedPinId ? pins.find((pin) => pin.id === selectedPinId) : undefined;
   const selectedLat = selectedPin?.lat;
@@ -462,6 +474,7 @@ export default function FloodMap({
   }, [pickLocationMode, pickedCoords]);
 
   const isCoveragePreview = coveragePreviewKm !== undefined;
+  const isPickingReportLocation = pickLocationMode && !isCoveragePreview;
   const coverageLat = pickedCoords?.lat;
   const coverageLng = pickedCoords?.lng;
   const coverageKm = coveragePreviewKm;
@@ -519,16 +532,24 @@ export default function FloodMap({
   }, [coverageLat, coverageLng, coverageKm, isCoveragePreview]);
 
   const handleLocate = () => {
-    if (typeof navigator === "undefined" || !navigator.geolocation) {
-      setLocateMessage("GPS unavailable");
-      window.setTimeout(() => setLocateMessage(null), 2200);
-      return;
-    }
     const map = mapRef.current;
     if (!map) return;
+    const request = ++locateRequestRef.current;
+    const isCurrentRequest = () => mapRef.current === map && locateRequestRef.current === request && pickModeRef.current === pickLocationMode;
+    const showLocateMessage = (message: Message) => {
+      setLocateMessage(message);
+      window.setTimeout(() => {
+        if (isCurrentRequest()) setLocateMessage(null);
+      }, 2200);
+    };
+    if (!navigator.geolocation) {
+      showLocateMessage("GPS unavailable");
+      return;
+    }
+    setLocateMessage("Finding your location…");
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        if (mapRef.current !== map) return;
+        if (!isCurrentRequest()) return;
         const lat = Number(pos.coords.latitude.toFixed(6));
         const lng = Number(pos.coords.longitude.toFixed(6));
         const zoom = Math.max(map.getZoom(), 15);
@@ -538,13 +559,10 @@ export default function FloodMap({
         } else {
           onLocateRef.current?.({ lat, lng, zoom });
         }
-        setLocateMessage("Showing your location");
-        window.setTimeout(() => setLocateMessage(null), 2000);
+        showLocateMessage("Showing your location");
       },
       () => {
-        if (mapRef.current !== map) return;
-        setLocateMessage("Could not get your location");
-        window.setTimeout(() => setLocateMessage(null), 2200);
+        if (isCurrentRequest()) showLocateMessage("Could not get your location");
       },
       { enableHighAccuracy: true, timeout: 6000 }
     );
@@ -555,11 +573,8 @@ export default function FloodMap({
       {/* Leaflet adds its own classes to the map container. */}
       <div ref={containerRef} className="aras-map-container" />
 
-      {((pickLocationMode && !isCoveragePreview) || tileStatus !== "ready" || locateMessage) && (
+      {(tileStatus !== "ready" || locateMessage) && (
         <div className="map-caption">
-          {pickLocationMode && !isCoveragePreview && tileStatus !== "unavailable" && (
-            <span><Crosshair size={16} aria-hidden="true" /> {t("Tap the map to set the pin")}</span>
-          )}
           <div className="map-status" role="status">
             {tileStatus === "loading" && <span>{t("Loading street map…")}</span>}
             {tileStatus === "unavailable" && <span>{t("Could not load all street map tiles.")}</span>}
@@ -597,14 +612,21 @@ export default function FloodMap({
           )}
         </div>
         {!isCoveragePreview && (
-          <button type="button" className="action icon-action" aria-label={t("Find my location")} onClick={handleLocate}>
+          <button
+            type="button"
+            className={isPickingReportLocation ? "action report-gps" : "action icon-action"}
+            aria-label={t(isPickingReportLocation ? "Use my GPS" : "Find my location")}
+            disabled={locateMessage === "Finding your location…"}
+            onClick={handleLocate}
+          >
             <LocateFixed size={19} aria-hidden="true" />
+            {isPickingReportLocation && t("Use my GPS")}
           </button>
         )}
       </div>
 
       {isCoveragePreview && (
-        <button type="button" className="action zone-map-locate" onClick={handleLocate}>
+        <button type="button" className="action zone-map-locate" disabled={locateMessage === "Finding your location…"} onClick={handleLocate}>
           <LocateFixed size={16} aria-hidden="true" /> {t("Use my location")}
         </button>
       )}

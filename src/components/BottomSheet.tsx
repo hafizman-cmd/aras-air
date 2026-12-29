@@ -6,8 +6,8 @@ import { useEffect, useRef } from "react";
 import { getReportPresentation } from "@/lib/categories";
 import { SAFETY_DISCLAIMER_SHORT } from "@/lib/constants";
 import { translateFeedback, type Message } from "@/lib/language";
-import { formatAgeShort } from "@/lib/time";
 import type { HazardPin, ZoneSummaryCounts } from "@/lib/types";
+import { ReportFreshness } from "./ReportFreshness";
 
 export type SheetTab = "overview" | "feed" | "nearby" | "group" | "detail" | "report" | "zones" | "emergency";
 
@@ -21,7 +21,7 @@ interface BottomSheetProps {
   showingRecent: boolean;
   topHazard: HazardPin | undefined;
   pickingLocation: boolean;
-  reportLocationStatus: string;
+  reportLocationStatus: string | null;
   reportLocationError: string | null;
   nowMs: number;
   notice: string | null;
@@ -31,6 +31,7 @@ interface BottomSheetProps {
   onOpenRecent: () => void;
   onOpenNearby: () => void;
   onSelectPin: (pinId: string) => void;
+  onCancelPicking: () => void;
   onFinishPicking: () => void;
   children: React.ReactNode;
 }
@@ -66,6 +67,7 @@ export function BottomSheet({
   onOpenRecent,
   onOpenNearby,
   onSelectPin,
+  onCancelPicking,
   onFinishPicking,
   children,
 }: BottomSheetProps) {
@@ -114,7 +116,9 @@ export function BottomSheet({
       ><span /></div>
       <div className="sheet-heading">
         <h1 id="dispatch-title" ref={titleRef} tabIndex={-1}>{panelTitle}</h1>
-        {!pickingLocation && (
+        {pickingLocation ? (
+          <button type="button" className="action action-quiet" onClick={onCancelPicking}>{t("Cancel")}</button>
+        ) : (
           <>
             <button type="button" aria-expanded={expanded} aria-controls="dispatch-panel" onClick={expanded ? onClose : onExpand} className="action action-quiet sheet-toggle">
               {expanded ? <ArrowDown size={16} aria-hidden="true" /> : <ArrowUp size={16} aria-hidden="true" />}
@@ -136,7 +140,7 @@ export function BottomSheet({
               ? <p className="sheet-location-error" role="alert">{reportLocationError}</p>
               : <p role="status">{reportLocationStatus}</p>}
           </div>
-          <button type="button" className="action action-primary" onClick={onFinishPicking}>
+          <button type="button" className="action action-primary" disabled={!reportLocationStatus || !!reportLocationError} onClick={onFinishPicking}>
             <Crosshair size={17} aria-hidden="true" /> {t("Use this location")}
           </button>
         </div>
@@ -154,6 +158,7 @@ export function BottomSheet({
             <span className="priority-copy">
               <span className="priority-label"><span className="severity-dot" data-tone={priority.tone} />{priority.label}{topHazard.depthCm ? ` · ${topHazard.depthCm} cm` : ""}</span>
               <strong>{topHazard.streetName}</strong>
+              <ReportFreshness pin={topHazard} nowMs={nowMs} />
             </span>
             <ArrowRight size={17} aria-hidden="true" />
           </button>
@@ -173,7 +178,6 @@ export function BottomSheet({
               <Crosshair size={17} aria-hidden="true" /> {t("Nearby reports")}
               <ArrowRight size={17} aria-hidden="true" className="feed-arrow" />
             </button>}
-            {topHazard && <p>{t("Priority report updated {0}.", formatAgeShort(topHazard.updatedAt, nowMs, language).toLowerCase())}</p>}
           </div>
         )}
         {children}

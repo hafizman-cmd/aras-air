@@ -203,9 +203,12 @@ async function walk(page, context, origin, photo, mobile) {
 
   await scene('First visit and language', async () => {
     await go('/');
-    await heading('Quick guide').waitFor();
+    const guide = page.locator('#dispatch-guide');
+    await heading('Choose a zone or zoom in for local reports.').waitFor();
     await map.waitFor();
     await read(4300);
+    await tap(guide.getByRole('button', { name: 'Quick guide', exact: true }));
+    await heading('Quick guide').waitFor();
     await tap(button('Got it'));
     await tap(button('Quick guide'));
     await read(1900);
@@ -333,7 +336,7 @@ async function walk(page, context, origin, photo, mobile) {
     await tap(button('Report'));
     await tap(button('Set on map'));
     await heading('Set report location').waitFor();
-    await tap(button('Find my location'));
+    await tap(button('Use my GPS'));
     await page.getByText('Showing your location', { exact: true }).waitFor();
     await read(900);
     const box = await map.boundingBox();
@@ -391,7 +394,7 @@ async function walk(page, context, origin, photo, mobile) {
     await context.setGeolocation(outsideZone);
     await tap(button('Report'));
     await tap(button('Set on map'));
-    await tap(button('Find my location'));
+    await tap(button('Use my GPS'));
     await page.getByText('Showing your location', { exact: true }).waitFor();
     await read(1000);
     await tap(button('Use this location'));

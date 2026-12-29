@@ -1,6 +1,6 @@
 ﻿export const malaySteps = {
   'Start a flood report': ['Buat laporan banjir', 'Pilih Lapor untuk bermula.'],
-  'Find your location': ['Cari lokasi anda', 'Pilih Tandakan pada peta, kemudian Cari lokasi saya.'],
+  'Find your location': ['Cari lokasi anda', 'Pilih Tandakan pada peta, kemudian Guna GPS saya.'],
   'Pin the flooded spot': ['Tandakan lokasi banjir', 'Tandakan kawasan banjir dan pilih Guna lokasi ini.'],
   'Choose the flood level': ['Pilih paras banjir', 'Pilih banjir paras lutut.'],
   'Enter the street and details': ['Isi butiran kejadian', 'Masukkan nama jalan, keadaan banjir dan kedalaman air.'],

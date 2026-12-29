@@ -33,12 +33,11 @@ export function CorridorOfflineCard({
   const sizeMb = (snapshot?.approxBytes ?? 0) / 1024 ** 2;
   const sizeLabel = sizeMb < 0.01 ? "<0.01 MB" : `${sizeMb.toFixed(2)} MB`;
   const hasPartialMap = hasTiles && !!snapshot.tileTargetCount && snapshot.tileCount < snapshot.tileTargetCount;
-  const reportState = snapshot ? t("Reports are saved on this device.") : t("Save the current reports on this device.");
   const guidance = !isOnline
-    ? `${snapshot ? reportState + " " : ""}${t("Reconnect to save the latest reports.")}`
+    ? t("Reconnect to save the latest reports.")
     : OFFLINE_TILES_ENABLED
       ? t("Try saving reports and map tiles within {0} km of the zone centre.", zone.corridorRadiusKm)
-      : t("{0} The street map requires an internet connection.", reportState);
+      : t("The street map requires an internet connection.");
 
   return (
     <section className="utility-card" aria-labelledby="offline-title">
@@ -50,7 +49,7 @@ export function CorridorOfflineCard({
         </div>
       </div>
       <div className="snapshot-status">
-        <strong>{hasPartialMap ? t("Partial map saved") : hasTiles ? t("Map and reports saved") : t("Not cached yet")}</strong>
+        <strong>{hasPartialMap ? t("Partial map saved") : hasTiles ? t("Map and reports saved") : snapshot ? t("Reports saved") : t("Not cached yet")}</strong>
         {!hasTiles && <p>{guidance}</p>}
         {hasPartialMap && <p>{t("Reports are saved. Refresh the snapshot when online to retry the missing map tiles.")}</p>}
         {snapshot && (

@@ -21,9 +21,6 @@ export const TILE_CACHE_NAME = "aras-air-tiles-v1";
 export const SHELL_CACHE_NAME = "aras-air-shell-v1";
 export const API_CACHE_NAME = "aras-air-api-v1";
 
-export const SAFETY_DISCLAIMER =
-  "Community reports may be outdated or inaccurate. Never drive or wade through moving water. Follow official instructions from PDRM, BOMBA, NADMA, and JPS.";
-
 export const SAFETY_DISCLAIMER_SHORT =
   "Community reports are unofficial. Do not cross moving water. Follow PDRM, BOMBA, NADMA and JPS.";
 
@@ -38,22 +35,6 @@ export const MAX_UPLOAD_BYTES = 1_500_000; // 1.5 MB after compression ceiling (
 export const JPS_INFOBANJIR_NUMBER = "03-4289 5400";
 
 export const MALAYSIA_EMERGENCY_CONTACTS: EmergencyContact[] = [
-  {
-    id: "bomba",
-    code: "BOMBA",
-    name: "Jabatan Bomba dan Penyelamat Malaysia",
-    number: "999",
-    channel: "MERS 999 (Voice)",
-    notes: "Water rescue, trapped persons, fallen trees blocking urgent access.",
-  },
-  {
-    id: "pdrm",
-    code: "PDRM",
-    name: "Polis Diraja Malaysia",
-    number: "999",
-    channel: "MERS 999 (Voice)",
-    notes: "Road closures, evacuation orders, traffic control, missing persons.",
-  },
   {
     id: "apm-nadma",
     code: "APM / NADMA",

@@ -7,7 +7,7 @@ import { malaySteps } from './malay-steps.mjs';
 
 const lines = {
   'Start a flood report': 'Select Report to get started.',
-  'Find your location': 'Choose Set on map, then Find my location.',
+  'Find your location': 'Choose Set on map, then Use my GPS.',
   'Pin the flooded spot': 'Pin the flooded spot, then choose Use this location.',
   'Choose the flood level': 'Choose knee-deep flood.',
   'Enter the street and details': 'Enter the street, describe the flooding, and add the water depth.',

@@ -133,17 +133,14 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
     lng: initialZone.centerLng,
     zoom: initialZone.defaultZoom,
   });
-  const [pickedCoords, setPickedCoords] = useState<{ lat: number; lng: number }>({
-    lat: initialZone.centerLat,
-    lng: initialZone.centerLng,
-  });
+  const [pickedCoords, setPickedCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [confirmedCoords, setConfirmedCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [reportLocationRejected, setReportLocationRejected] = useState(false);
   const [hasReportDraft, setHasReportDraft] = useState(false);
   const [reportZoneSlug, setReportZoneSlug] = useState<string | null>(null);
   const reportZone = zones.find((candidate) => candidate.slug === reportZoneSlug) ?? zone;
   const reportZones = useMemo(() => reportZone.slug ? [reportZone] : zones, [reportZone, zones]);
-  const pickedZone = reportZone.slug ? reportZone : zones.find((candidate) => isPointInZone(pickedCoords, candidate));
+  const pickedZone = pickedCoords && (reportZone.slug ? reportZone : zones.find((candidate) => isPointInZone(pickedCoords, candidate)));
   const canBrowseNearby = hasActiveZone || currentMapCenter.zoom >= 10;
 
   const [isSubmittingPin, setIsSubmittingPin] = useState(false);
@@ -180,10 +177,6 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
     setCategoryFilter("all");
     setStatusFilter("all");
     setSearchQuery("");
-    setPickedCoords({
-      lat: initialZone.centerLat,
-      lng: initialZone.centerLng,
-    });
   }, [initialZone, initialZones, initialPins]);
 
   useEffect(() => {
@@ -550,6 +543,9 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
     setActiveTab("overview");
     setExpanded(false);
     setSelectedPinId(null);
+    setCategoryFilter("all");
+    setStatusFilter("all");
+    setSearchQuery("");
     setReportFit((current) => ({ id: (current?.id ?? 0) + 1, zoneSlug: zone.slug, refreshed: false }));
   };
 
@@ -847,14 +843,13 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
           : undefined}
         isOnline={isOnline}
         feedbackScreen={pickingLocation ? "report" : activeTab === "group" ? "map" : expanded || activeTab === "overview" ? activeTab : "map"}
-        guideOpen={guideOpen !== null}
+        guideOpen={guideOpen === "reopened"}
         guideButtonRef={guideButtonRef}
-        onToggleGuide={() => guideOpen ? dismissGuide() : setGuideOpen("reopened")}
+        onToggleGuide={() => guideOpen === "reopened" ? dismissGuide() : setGuideOpen("reopened")}
         onOpenZones={() => openPanel("zones")}
         onSwitchMode={handleSwitchMode}
         onOpenComposer={() => {
           if (!hasReportDraft) {
-            setPickedCoords({ lat: currentMapCenter.lat, lng: currentMapCenter.lng });
             setConfirmedCoords(null);
             setReportZoneSlug(null);
             setHasReportDraft(true);
@@ -877,9 +872,13 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
         {guideOpen && (
           <FirstVisitGuide
             key={guideOpen}
-            focusOnOpen={guideOpen === "reopened"}
+            compact={guideOpen === "first-visit"}
             onDismiss={dismissGuide}
-            onChooseZone={() => openPanel("zones")}
+            onOpenGuide={() => setGuideOpen("reopened")}
+            onChooseZone={() => {
+              writeLocalPreference(GUIDE_DISMISSAL_KEY, "dismissed");
+              openPanel("zones");
+            }}
           />
         )}
         <section className="map-frame" aria-label={t("Street map and community reports")}>
@@ -920,9 +919,9 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
           showingRecent={(activeTab === "feed" || activeTab === "nearby") && statusFilter === "expired"}
           topHazard={topHazard}
           pickingLocation={pickingLocation}
-          reportLocationStatus={pickedZone
+          reportLocationStatus={pickedCoords && (pickedZone
             ? t(isPointInZone(pickedCoords, pickedZone) ? "Inside {0}" : "Outside {0}", pickedZone.name)
-            : t("Outside published zones")}
+            : t("Outside published zones"))}
           reportLocationError={reportLocationRejected ? t(OUTSIDE_MALAYSIA_MESSAGE) : null}
           nowMs={nowMs}
           notice={notice}
@@ -947,7 +946,9 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
             openPanel("nearby");
           }}
           onSelectPin={handleSelectPin}
+          onCancelPicking={() => setPickingLocation(false)}
           onFinishPicking={() => {
+            if (!pickedCoords) return;
             if (!isPointInMalaysia(pickedCoords)) {
               setReportLocationRejected(true);
               return;
@@ -1012,7 +1013,6 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
               onReportCurrent={() => {
                 if (!hasReportDraft) {
                   const coords = { lat: selectedPin.lat, lng: selectedPin.lng };
-                  setPickedCoords(coords);
                   setConfirmedCoords(isPointInMalaysia(coords) ? coords : null);
                   setReportZoneSlug(selectedPin.zoneSlug);
                   setHasReportDraft(true);
@@ -1036,6 +1036,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
                 isSubmitting={isSubmittingPin}
                 onPickOnMap={() => {
                   setReportLocationRejected(false);
+                  setPickedCoords(confirmedCoords);
                   setPickingLocation(true);
                 }}
                 onSelectZone={(nextZone) => setReportZoneSlug(nextZone.slug)}

@@ -8,6 +8,7 @@ import { formatCoords } from "@/lib/geo";
 import { translateLabel, type Message } from "@/lib/language";
 import { formatMytStamp, formatTtlBadge, getEffectiveStatus, isPinPhotoVisible } from "@/lib/time";
 import type { HazardPin, VoteAction } from "@/lib/types";
+import { ReportFreshness } from "./ReportFreshness";
 
 interface PinDetailPanelProps {
   pin: HazardPin;
@@ -32,10 +33,7 @@ export function PinDetailPanel({ pin, nowMs, isOnline, photoPreview, onPhotoSett
 
   return (
     <div className="panel-stack">
-      <div className="panel-row">
-        <button type="button" onClick={onBack} className="action"><ArrowLeft size={16} aria-hidden="true" /> {t(backLabel)}</button>
-        <span className={ttl.isExpired ? "severity-label" : "report-meta"} data-tone={ttl.isExpired ? "expired" : undefined}>{ttl.label}</span>
-      </div>
+      <button type="button" onClick={onBack} className="action justify-self-start"><ArrowLeft size={16} aria-hidden="true" /> {t(backLabel)}</button>
       {ttl.isExpired && <p className="priority-empty">{t("Current conditions are unknown.")}</p>}
       <div>
         <div className="report-titleline">
@@ -44,6 +42,10 @@ export function PinDetailPanel({ pin, nowMs, isOnline, photoPreview, onPhotoSett
           {pin.zoneSlug === null && <span className="report-meta">{t("Outside a zone")}</span>}
         </div>
         <h2 className="mt-2 text-lg leading-snug font-bold">{pin.streetName}</h2>
+        <div className="report-titleline mt-1">
+          <ReportFreshness pin={pin} nowMs={nowMs} />
+          <span className={ttl.isExpired ? "severity-label" : "report-meta"} data-tone={ttl.isExpired ? "expired" : undefined}>{ttl.label}</span>
+        </div>
         {clearedWarning && (
           <>
             {pin.adminClearedAt && (

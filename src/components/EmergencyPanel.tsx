@@ -2,7 +2,6 @@
 
 import { useLanguage } from "@/components/LanguageProvider";
 import { ExternalLink, Phone, ShieldAlert } from "lucide-react";
-import { SAFETY_DISCLAIMER } from "@/lib/constants";
 import { translateLabel } from "@/lib/language";
 import type { EmergencyContact } from "@/lib/types";
 
@@ -11,9 +10,10 @@ export function EmergencyPanel({ contacts }: { contacts: EmergencyContact[] }) {
   return (
     <div className="panel-stack">
       <div className="utility-card border-[var(--danger-line)] bg-[var(--danger-soft)]">
-        <h2 className="flex items-center gap-2 font-bold text-[var(--danger)]"><ShieldAlert size={18} aria-hidden="true" /> {t("Immediate danger")}</h2>
-        <p className="report-secondary">{t(SAFETY_DISCLAIMER)}</p>
+        <h2 className="flex items-center gap-2 font-bold text-[var(--danger)]"><ShieldAlert size={18} aria-hidden="true" /> {t("Emergency help")}</h2>
+        <p className="report-secondary">{t("For urgent help from Bomba, police, or ambulance services.")}</p>
         <a href="tel:999" className="action emergency-call"><Phone size={17} aria-hidden="true" /> {t("Call 999")}</a>
+        <p className="report-secondary">{t("Tell the operator where you are and what’s happening.")}</p>
       </div>
       <ul className="panel-stack">
         {contacts.map((contact) => (

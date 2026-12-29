@@ -179,9 +179,10 @@ export async function getCachedEmergencyContacts(): Promise<EmergencyContact[]> 
       req.onerror = () => reject(req.error);
     });
     db.close();
-    // The bundled contacts take precedence over entries cached by older builds.
-    return items.length > 0
-      ? items.map((item) => MALAYSIA_EMERGENCY_CONTACTS.find((contact) => contact.id === item.id) ?? item)
+    // Older builds cached individual cards for agencies that share the 999 call button.
+    const contacts = items.filter((item) => item.id !== "bomba" && item.id !== "pdrm");
+    return contacts.length > 0
+      ? contacts.map((item) => MALAYSIA_EMERGENCY_CONTACTS.find((contact) => contact.id === item.id) ?? item)
       : MALAYSIA_EMERGENCY_CONTACTS;
   } catch {
     return MALAYSIA_EMERGENCY_CONTACTS;

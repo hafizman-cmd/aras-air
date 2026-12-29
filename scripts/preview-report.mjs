@@ -167,7 +167,7 @@ export async function previewReport(page, url, ffmpeg, work, output, mobile, mal
   await focusAndClick(button('Report'));
   await caption('Find your location');
   await focusAndClick(button('Set on map'));
-  await focusAndClick(button('Find my location'));
+  await focusAndClick(button('Use my GPS'));
   await page.getByText(t('Showing your location'), { exact: true }).waitFor();
   await wait(900);
   await caption('Pin the flooded spot');
