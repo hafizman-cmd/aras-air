@@ -12,3 +12,12 @@ build
 next-env.d.ts
 tsconfig.tsbuildinfo
 *.mp4
+.mcp.json
+.agentsroom/handoff-transcript-*.txt
+.agentsroom/handoff-summary-*.md
+.agentsroom/fork-context-*.txt
+.agentsroom/transfer-context-*.txt
+.agentsroom/handoff-context-*.txt
+
+# Machine-local Claude hooks and permissions
+/.claude/settings.local.json

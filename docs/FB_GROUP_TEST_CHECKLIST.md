@@ -1,6 +1,6 @@
 # Aras Air - FB Group & WhatsApp Pre-Post Test Checklist
 
-Complete these checks on a real mobile device (Android Chrome and/or iOS Safari) over HTTPS before posting `/zone/[slug]` links in Malaysian Facebook or WhatsApp groups.
+Use English for the example labels and a disposable deployment for submissions. Complete these checks on a real mobile device (Android Chrome and/or iOS Safari) over HTTPS before posting `/zone/[slug]` links in Malaysian Facebook or WhatsApp groups.
 
 ## 1. Install & App Shell Offline Test
 - [ ] Open `/zone/shah-alam-sri-muda` on mobile browser over normal data.
@@ -9,32 +9,25 @@ Complete these checks on a real mobile device (Android Chrome and/or iOS Safari)
 - [ ] Add to Home Screen / Install PWA; launch from home screen and verify standalone full-viewport layout without horizontal scroll.
 
 ## 2. Corridor Snapshot & Map Fallback Test
-- [ ] Open `ZONES` tab inside the bottom sheet.
-- [ ] Tap `SAVE FOR OFFLINE`.
-- [ ] Confirm tile caching counter progresses and displays `SAVED`, `TILES`, and `SIZE`.
-- [ ] Enable **Airplane Mode** on the phone.
-- [ ] Reload `/zone/shah-alam-sri-muda` (and try `/zone/kelantan-pasir-mas` if previously visited).
-- [ ] Confirm the app shell opens, cached pins display, emergency numbers (`999` tab) open cleanly, and uncached distant tiles show the muted grid fallback banner instead of broken image boxes.
+- [ ] Open **Offline snapshot** in a seeded zone. Choose **Save reports** and check the saved time.
+- [ ] With [offline tiles enabled](ARCHITECTURE.md#offline-and-sync), use **Save for offline** instead. Check progress, tile count and size. Verify partial saves identify missing tiles.
+- [ ] Enable airplane mode and reload the saved zone. Confirm cached reports and emergency numbers remain available. Expect street maps only where tiles are available. Verify the fallback for missing tiles.
 
 ## 3. Airplane-Mode Queueing & Dedupe Sync Test
-- [ ] Keep **Airplane Mode ON**.
-- [ ] Confirm the red hairline banner reads `OFFLINE MODE`.
-- [ ] Tap `REPORT`, tap the map to set a crosshair coordinate, pick `Flood (Knee)`, fill Street + Headline, attach a phone photo, and verify compression readout (`MB -> KB`).
-- [ ] Submit the report. Verify:
-  - Toast confirms it queued in IndexedDB.
-  - Pin appears immediately on the map with a dashed border (`FLD-K*`) and `QUEUED` badge in the list.
-  - Top banner increments to `1 QUEUED`.
-- [ ] Tap an existing server-synced pin and tap `STILL ACTIVE` or `MARK CLEARED`. Verify banner increments to `2 QUEUED`.
+- [ ] Start with an empty queue and confirm the offline banner explains reconnection.
+- [ ] Report knee-deep flooding. Confirm the pin location, enter a street name and attach a test image under **Additional details and photo**. Check the preview.
+- [ ] Submit and check the pin appears locally, the detail shows **Queued for sync**, and the banner counts one queued item.
+- [ ] On a different active, synced report with no prior vote from this actor, choose **Still active** or **Suggest clearing**. Verify two items are queued. A clearing suggestion needs moderator review.
 - [ ] Turn **Airplane Mode OFF** (restore data/Wi-Fi).
-- [ ] Verify auto-sync triggers within seconds (or tap `SYNC NOW`):
+- [ ] Verify auto-sync triggers within seconds (or tap `Sync now`):
   - Queue counter drops to `0`.
   - Reload the page and confirm the new pin persists **exactly once** (no duplicates).
   - Verify vote count incremented by **exactly 1**.
 
 ## 4. TTL Expiry & Spam Guardrail Test
-- [ ] On `/zone/shah-alam-sri-muda`, verify the seeded expired sample (`Jalan Bersatu 25/9`) renders with dashed border, muted ink, and `EXPIRED` badge.
-- [ ] Confirm the expiring-soon sample (`Jalan Ria 25/62`) displays remaining time in hazard red (`EXP <30M`).
-- [ ] Submit a new pin and immediately tap `REPORT` again. Verify the client cooldown button displays `COOLDOWN (30S)`.
+- [ ] Use fresh local seeds or controlled test reports. Check a recently expired report in the recent reports list and confirm it is absent from the map.
+- [ ] Check the remaining time and warning style for a report expiring within 30 minutes.
+- [ ] Submit a report and immediately reopen the form. Confirm the submit button counts down from the 30-second cooldown.
 - [ ] Attempt to drop a second pin within 40m of an active pin of the same category. Verify the duplicate proximity warning appears.
 
 ## 5. Meta (Facebook) & WhatsApp Link Preview Test
@@ -47,9 +40,9 @@ Complete these checks on a real mobile device (Android Chrome and/or iOS Safari)
   - `og:description` includes `Active`, `High-risk`, `Cleared`, MYT timestamp, and safety disclaimer
   - `og:image` displays the crisp dispatch board card without cropping
 - [ ] Paste the link into a private WhatsApp chat ("Message Yourself") and verify title, description, and thumbnail appear before sharing to public groups.
-- [ ] Tap `COPY WA/FB` inside the app, paste into a draft message, and verify plain-text formatting, MYT timestamp, emergency numbers, disclaimer, and canonical `/zone/[slug]` URL (zero emojis).
+- [ ] Tap `Copy FB/WA summary` inside the app, paste into a draft message, and verify plain-text formatting, MYT timestamp, emergency numbers, disclaimer, and canonical `/zone/[slug]` URL (zero emojis).
 
 ## 6. Operational Safety & Privacy Check
-- [ ] Confirm no login wall, email, phone number, or IC field appears anywhere in the UI.
-- [ ] Confirm uploaded photos have EXIF/GPS metadata stripped after canvas re-encoding.
+- [ ] Confirm no login wall, email, phone number, or IC field appears in the public reporting flow.
+- [ ] Confirm uploaded photos have EXIF/GPS metadata stripped in the server-served image.
 - [ ] Confirm disclaimer text referencing PDRM, BOMBA, NADMA, and JPS is visible in the bottom sheet footer, emergency panel, OG card, and copied summary.
