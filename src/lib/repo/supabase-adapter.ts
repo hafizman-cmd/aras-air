@@ -1,5 +1,6 @@
 import { FEEDBACK_PAGE_SIZE, FEEDBACK_SUMMARY_SIZE, type FeedbackFilters, type FeedbackInbox, type FeedbackReview, type FeedbackSubmission } from "../feedback";
 import { isPointInZone } from "../geo";
+import { isPointInMalaysia, OutsideMalaysiaError } from "../malaysia-boundary";
 import { sanitizePinPhoto } from "../media/pin-photo";
 import { computeZoneSummary } from "../share";
 import { supabaseAdmin } from "../supabase/admin";
@@ -352,6 +353,7 @@ export class SupabaseRepository implements DataRepository {
   async createPin(input: CreatePinInput, clientHash?: string): Promise<CreatePinResult> {
     if (await pinAlreadySubmitted(input.idempotencyKey)) return { pin: null, deduplicated: true };
 
+    if (!isPointInMalaysia(input)) throw new OutsideMalaysiaError();
     const zone = input.zoneSlug === null
       ? (await this.listZones()).filter((candidate) => isPointInZone(input, candidate))
         .sort((a, b) => a.corridorRadiusKm - b.corridorRadiusKm || a.slug.localeCompare(b.slug))[0]

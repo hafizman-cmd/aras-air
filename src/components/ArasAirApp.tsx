@@ -9,6 +9,7 @@ import { GUIDE_DISMISSAL_KEY, readLocalPreference, writeLocalPreference } from "
 import { CLIENT_COOLDOWN_MS, MALAYSIA_EMERGENCY_CONTACTS, MALAYSIA_OVERVIEW, NEARBY_REPORT_RADIUS_KM } from "@/lib/constants";
 import { getReportCategory, getReportPresentation } from "@/lib/categories";
 import { haversineMeters, isPointInZone } from "@/lib/geo";
+import { isPointInMalaysia, OUTSIDE_MALAYSIA_MESSAGE, OutsideMalaysiaError } from "@/lib/malaysia-boundary";
 import {
   clearOfflineCorridor,
   saveCorridorForOffline,
@@ -21,7 +22,7 @@ import {
   listPendingActions,
   listZoneSnapshots,
 } from "@/lib/offline/db";
-import { flushPendingQueue, pendingPinId, postCreatePin, queueCreatePin, queueVotePin, SubmissionError } from "@/lib/offline/sync-manager";
+import { flushPendingQueue, getRejectedReportLocationMessage, pendingPinId, postCreatePin, queueCreatePin, queueVotePin, SubmissionError } from "@/lib/offline/sync-manager";
 import { buildPlainTextSummary, buildZoneShareUrl, computeZoneSummary } from "@/lib/share";
 import { getEffectiveStatus, isPinPhotoVisible, isRecentlyExpiredPin } from "@/lib/time";
 import type {
@@ -137,6 +138,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
     lng: initialZone.centerLng,
   });
   const [confirmedCoords, setConfirmedCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [reportLocationRejected, setReportLocationRejected] = useState(false);
   const [hasReportDraft, setHasReportDraft] = useState(false);
   const [reportZoneSlug, setReportZoneSlug] = useState<string | null>(null);
   const reportZone = zones.find((candidate) => candidate.slug === reportZoneSlug) ?? zone;
@@ -257,8 +259,8 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
     if (activeZoneRef.current !== activeSlug) return;
     setPendingCount(pending.length);
     setFailedCount(pending.filter((i) => i.status === "failed").length);
-    setReportSyncError(pending.find((item) => item.type === "create_pin" && item.lastError)
-      ?.lastError?.replace(/^OUTSIDE_ZONE: /, "") ?? null);
+    const failedReport = pending.find((item) => item.type === "create_pin" && item.lastError);
+    setReportSyncError(failedReport ? getRejectedReportLocationMessage(failedReport) ?? failedReport.lastError : null);
     setSnapshot(savedSnap);
     setEmergencyContacts(cachedContacts);
     if (savedSnap && !navigator.onLine) setPins(savedSnap.pins);
@@ -277,7 +279,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
 
     // If we have queued create_pin items for this zone, keep them visible optimistically.
     const queuedCreates = pending.filter((item) => {
-      if (item.type !== "create_pin" || (item.status === "failed" && item.lastError?.startsWith("OUTSIDE_ZONE: "))) return false;
+      if (item.type !== "create_pin" || getRejectedReportLocationMessage(item) !== null) return false;
       const input = item.payload as CreatePinInput;
       return !activeSlug || input.zoneSlug === activeSlug || input.zoneSlug === null;
     });
@@ -333,8 +335,8 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
       setPendingCount(result.remainingCount);
       setFailedCount(result.failedCount);
       setReportSyncError(result.reportError);
-      if (result.outsideZoneKeys.length > 0) {
-        const rejected = new Set(result.outsideZoneKeys.map(pendingPinId));
+      if (result.rejectedLocationKeys.length > 0) {
+        const rejected = new Set(result.rejectedLocationKeys.map(pendingPinId));
         setPins((prev) => prev.filter((pin) => !pin.isPendingSync || !rejected.has(pin.id)));
       }
       if (result.syncedCount > 0) {
@@ -621,6 +623,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
 
   const handleCreatePin = useCallback(
     async (input: CreatePinInput) => {
+      if (!isPointInMalaysia(input)) throw new OutsideMalaysiaError();
       setIsSubmittingPin(true);
       const nowIso = new Date().toISOString();
       const isCurrentZone = input.zoneSlug === zone.slug;
@@ -896,7 +899,10 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
             onSelectReportGroup={handleSelectReportGroup}
             onShowAllReports={handleShowAllReports}
             reportFit={!loadingZone && reportFitId ? reportFit : undefined}
-            onPickLocation={setPickedCoords}
+            onPickLocation={(coords) => {
+              setReportLocationRejected(false);
+              setPickedCoords(coords);
+            }}
             onMapCenterChange={setCurrentMapCenter}
           />
           <button type="button" className="action emergency-action" onClick={() => openPanel("emergency")} aria-label={t("Emergency contacts, 999")}>
@@ -917,6 +923,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
           reportLocationStatus={pickedZone
             ? t(isPointInZone(pickedCoords, pickedZone) ? "Inside {0}" : "Outside {0}", pickedZone.name)
             : t("Outside published zones")}
+          reportLocationError={reportLocationRejected ? t(OUTSIDE_MALAYSIA_MESSAGE) : null}
           nowMs={nowMs}
           notice={notice}
           onExpand={() => openPanel("overview")}
@@ -941,6 +948,10 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
           }}
           onSelectPin={handleSelectPin}
           onFinishPicking={() => {
+            if (!isPointInMalaysia(pickedCoords)) {
+              setReportLocationRejected(true);
+              return;
+            }
             setConfirmedCoords(pickedCoords);
             setPickingLocation(false);
           }}
@@ -1002,7 +1013,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
                 if (!hasReportDraft) {
                   const coords = { lat: selectedPin.lat, lng: selectedPin.lng };
                   setPickedCoords(coords);
-                  setConfirmedCoords(coords);
+                  setConfirmedCoords(isPointInMalaysia(coords) ? coords : null);
                   setReportZoneSlug(selectedPin.zoneSlug);
                   setHasReportDraft(true);
                 }
@@ -1023,7 +1034,10 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
                 confirmedCoords={confirmedCoords}
                 cooldownRemainingSec={cooldownRemainingSec}
                 isSubmitting={isSubmittingPin}
-                onPickOnMap={() => setPickingLocation(true)}
+                onPickOnMap={() => {
+                  setReportLocationRejected(false);
+                  setPickingLocation(true);
+                }}
                 onSelectZone={(nextZone) => setReportZoneSlug(nextZone.slug)}
                 onViewExistingReport={handleSelectPin}
                 onSubmit={handleCreatePin}

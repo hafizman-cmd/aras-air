@@ -5,6 +5,7 @@ import { getReportCategory } from "../categories";
 import { FEEDBACK_PAGE_SIZE, FEEDBACK_SUMMARY_SIZE, type FeedbackEntry, type FeedbackFilters, type FeedbackInbox, type FeedbackReview, type FeedbackSubmission } from "../feedback";
 import { haversineMeters, isPointInZone } from "../geo";
 import { checkRateLimit } from "../guardrails/rate-limit";
+import { isPointInMalaysia, OutsideMalaysiaError } from "../malaysia-boundary";
 import { PIN_PHOTO_MIME_TYPE, sanitizePinPhoto } from "../media/pin-photo";
 import { buildSeedData } from "../seed";
 import { computeZoneSummary } from "../share";
@@ -433,6 +434,7 @@ export class LocalRepository implements DataRepository {
     if (this.getState().pins.some((pin) => pin.idempotencyKey === input.idempotencyKey)) {
       return { pin: null, deduplicated: true };
     }
+    if (!isPointInMalaysia(input)) throw new OutsideMalaysiaError();
     const photo = input.photoDataUrl == null ? null : await sanitizePinPhoto(input.photoDataUrl);
     const state = this.getState();
 

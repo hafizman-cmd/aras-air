@@ -4,6 +4,7 @@ import { MAX_UPLOAD_BYTES, NEARBY_REPORT_RADIUS_KM } from "@/lib/constants";
 import { haversineMeters } from "@/lib/geo";
 import { limitPinRequest } from "@/lib/guardrails/pin-rate-limit";
 import { createPinSchema } from "@/lib/guardrails/validation";
+import { OUTSIDE_MALAYSIA, OutsideMalaysiaError } from "@/lib/malaysia-boundary";
 import { PinPhotoError } from "@/lib/media/pin-photo";
 import { getRepository } from "@/lib/repo";
 import { SupabaseError } from "@/lib/supabase/admin";
@@ -69,6 +70,9 @@ export async function POST(request: Request) {
     if (rejection) return rejection;
     return await createPin(request, actorHash);
   } catch (err) {
+    if (err instanceof OutsideMalaysiaError) {
+      return NextResponse.json({ error: OUTSIDE_MALAYSIA, message: err.message }, { status: 422 });
+    }
     if (err instanceof PinPhotoError) {
       return NextResponse.json({ error: err.code, message: err.message }, { status: err.status });
     }

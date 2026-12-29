@@ -104,6 +104,7 @@ export const malayMessages = {
   "Choose a zone or zoom in for local reports.": "Pilih zon atau zum masuk untuk melihat laporan setempat.",
   "Open zone: {0}": "Buka zon: {0}",
   "Outside published zones": "Di luar zon yang diterbitkan",
+  "Reports can only be pinned in Malaysia. Choose a location inside Malaysia.": "Laporan hanya boleh dipinkan di Malaysia. Pilih lokasi di dalam Malaysia.",
   "Your location is outside this zone": "Lokasi anda di luar zon ini",
   "No zones have been published yet.": "Belum ada zon yang diterbitkan.",
   "This pin is in a published zone.": "Pin ini berada dalam zon yang diterbitkan.",

@@ -602,6 +602,7 @@ button:disabled { cursor: default; opacity: .55; }
 .aras-scroll { scrollbar-width: thin; scrollbar-color: var(--scrollbar) transparent; }
 .sheet-location { display: grid; gap: 10px; padding: 0 18px 12px; }
 .sheet-location p { color: var(--muted); font-size: 13px; }
+.sheet-location .sheet-location-error { color: var(--danger); }
 .safety-footer {
   flex: 0 0 auto;
   padding: 9px 18px;

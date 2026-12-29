@@ -22,6 +22,7 @@ interface BottomSheetProps {
   topHazard: HazardPin | undefined;
   pickingLocation: boolean;
   reportLocationStatus: string;
+  reportLocationError: string | null;
   nowMs: number;
   notice: string | null;
   onExpand: () => void;
@@ -56,6 +57,7 @@ export function BottomSheet({
   topHazard,
   pickingLocation,
   reportLocationStatus,
+  reportLocationError,
   nowMs,
   notice,
   onExpand,
@@ -130,7 +132,9 @@ export function BottomSheet({
         <div className="sheet-location">
           <div>
             <p>{t("Tap the map or use your current GPS location.")}</p>
-            <p role="status">{reportLocationStatus}</p>
+            {reportLocationError
+              ? <p className="sheet-location-error" role="alert">{reportLocationError}</p>
+              : <p role="status">{reportLocationStatus}</p>}
           </div>
           <button type="button" className="action action-primary" onClick={onFinishPicking}>
             <Crosshair size={17} aria-hidden="true" /> {t("Use this location")}

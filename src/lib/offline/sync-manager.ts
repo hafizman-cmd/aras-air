@@ -1,4 +1,5 @@
 import type { CreatePinInput, HazardPin, PendingQueueItem, VotePinInput } from "../types";
+import { OUTSIDE_MALAYSIA } from "../malaysia-boundary";
 import {
   enqueuePendingAction,
   getOrCreateClientToken,
@@ -13,11 +14,17 @@ export interface SyncResult {
   syncedCount: number;
   remainingCount: number;
   failedCount: number;
-  outsideZoneKeys: string[];
+  rejectedLocationKeys: string[];
   reportError: string | null;
 }
 
 let activeSyncPromise: Promise<SyncResult> | null = null;
+
+export function getRejectedReportLocationMessage(item: PendingQueueItem): string | null {
+  if (item.type !== "create_pin" || item.status !== "failed") return null;
+  const match = item.lastError?.match(/^(?:OUTSIDE_ZONE|OUTSIDE_MALAYSIA): (.+)$/);
+  return match?.[1] ?? null;
+}
 
 export class SubmissionError extends Error {
   constructor(message: string, readonly status: number, readonly code?: string) {
@@ -137,7 +144,7 @@ export function flushPendingQueue(): Promise<SyncResult> {
     const items = await listPendingActions();
     const syncedPins = new Map<string, HazardPin>();
     const syncedReports: SyncResult["syncedReports"] = [];
-    const outsideZoneKeys: string[] = [];
+    const rejectedLocationKeys: string[] = [];
     let syncedCount = 0;
     let reportError: string | null = null;
 
@@ -148,14 +155,15 @@ export function flushPendingQueue(): Promise<SyncResult> {
         syncedCount: 0,
         remainingCount: items.length,
         failedCount: items.filter((i) => i.status === "failed").length,
-        outsideZoneKeys,
+        rejectedLocationKeys,
         reportError,
       };
     }
 
     for (const item of items) {
-      if (item.status === "failed" && item.lastError?.startsWith("OUTSIDE_ZONE: ")) {
-        reportError ??= item.lastError.slice("OUTSIDE_ZONE: ".length);
+      const rejectedLocationMessage = getRejectedReportLocationMessage(item);
+      if (rejectedLocationMessage !== null) {
+        reportError ??= rejectedLocationMessage;
         continue;
       }
       const updated: PendingQueueItem = {
@@ -171,13 +179,14 @@ export function flushPendingQueue(): Promise<SyncResult> {
       } catch (error) {
         const failure = error instanceof SubmissionError ? error : null;
         const message = failure?.message ?? "Could not sync this update. Please try again.";
-        const outsideZone = item.type === "create_pin" && failure?.code === "OUTSIDE_ZONE";
-        if (outsideZone) outsideZoneKeys.push(item.idempotencyKey);
+        const locationErrorCode = item.type === "create_pin" &&
+          (failure?.code === "OUTSIDE_ZONE" || failure?.code === OUTSIDE_MALAYSIA) ? failure.code : null;
+        if (locationErrorCode) rejectedLocationKeys.push(item.idempotencyKey);
         if (item.type === "create_pin") reportError ??= message;
         await updatePendingAction({
           ...updated,
           status: failure && failure.status >= 400 && failure.status < 500 && failure.status !== 408 && failure.status !== 429 ? "failed" : "pending",
-          lastError: outsideZone ? `OUTSIDE_ZONE: ${message}` : message,
+          lastError: locationErrorCode ? `${locationErrorCode}: ${message}` : message,
         });
         continue;
       }
@@ -195,7 +204,7 @@ export function flushPendingQueue(): Promise<SyncResult> {
       syncedCount,
       remainingCount: remaining.length,
       failedCount: remaining.filter((item) => item.status === "failed").length,
-      outsideZoneKeys,
+      rejectedLocationKeys,
       reportError,
     };
   })().finally(() => {
