@@ -2,7 +2,7 @@
 
 import { useLanguage } from "@/components/LanguageProvider";
 import { ArrowDown, ArrowRight, ArrowUp, Crosshair, List, X } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import { getReportPresentation } from "@/lib/categories";
 import { SAFETY_DISCLAIMER_SHORT } from "@/lib/constants";
 import { translateFeedback, type Message } from "@/lib/language";
@@ -12,6 +12,7 @@ import { ReportFreshness } from "./ReportFreshness";
 export type SheetTab = "overview" | "feed" | "nearby" | "group" | "detail" | "report" | "zones" | "emergency";
 
 interface BottomSheetProps {
+  contentRef: RefObject<HTMLDivElement | null>;
   expanded: boolean;
   activeTab: SheetTab;
   hasActiveZone: boolean;
@@ -48,6 +49,7 @@ const PANEL_TITLES: Record<SheetTab, Message> = {
 };
 
 export function BottomSheet({
+  contentRef,
   expanded,
   activeTab,
   hasActiveZone,
@@ -74,10 +76,11 @@ export function BottomSheet({
   const { language, t } = useLanguage();
   const touchY = useRef<number | null>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
-  const contentRef = useRef<HTMLDivElement>(null);
   const showPeek = !expanded || pickingLocation;
+  const isOverview = activeTab === "overview";
+  const isFeed = activeTab === "feed";
   const overviewTitle = hasActiveZone ? PANEL_TITLES.overview : "All reports";
-  const panelTitle = t(pickingLocation ? "Set report location" : showPeek || activeTab === "overview"
+  const panelTitle = t(pickingLocation ? "Set report location" : showPeek || isOverview
     ? overviewTitle : showingRecent ? "Recent reports" : PANEL_TITLES[activeTab]);
   const priority = topHazard && getReportPresentation(topHazard.category, "active", language);
   const recentReportsButton = summary.expired > 0 && (
@@ -94,17 +97,13 @@ export function BottomSheet({
   );
 
   useEffect(() => {
-    if (activeTab !== "overview") titleRef.current?.focus({ preventScroll: true });
-  }, [activeTab, pickingLocation]);
-
-  useEffect(() => {
-    if (contentRef.current) contentRef.current.scrollTop = 0;
-  }, [activeTab]);
+    if (!isOverview) titleRef.current?.focus({ preventScroll: true });
+  }, [activeTab, isOverview, pickingLocation]);
 
   return (
     <section
       className="dispatch-sheet"
-      data-compact-overview={activeTab === "overview" && !hasActiveZone}
+      data-compact-overview={isOverview && !hasActiveZone}
       data-expanded={expanded}
       data-picking={pickingLocation}
       aria-labelledby="dispatch-title"
@@ -121,7 +120,14 @@ export function BottomSheet({
         }}
       ><span /></div>
       <div className="sheet-heading">
-        <h1 id="dispatch-title" ref={titleRef} tabIndex={-1}>{panelTitle}</h1>
+        <h1 id="dispatch-title" ref={titleRef} tabIndex={-1}>
+          {isFeed ? (
+            <>
+              <span className="sheet-feed-desktop">{t(overviewTitle)}</span>
+              <span className="sheet-feed-mobile">{panelTitle}</span>
+            </>
+          ) : panelTitle}
+        </h1>
         {pickingLocation ? (
           <button type="button" className="action action-quiet" onClick={onCancelPicking}>{t("Cancel")}</button>
         ) : (
@@ -130,7 +136,7 @@ export function BottomSheet({
               {expanded ? <ArrowDown size={16} aria-hidden="true" /> : <ArrowUp size={16} aria-hidden="true" />}
               {expanded ? t("Collapse") : t("Expand")}
             </button>
-            {activeTab !== "overview" && (
+            {!isOverview && activeTab !== "detail" && (
               <button type="button" className="action icon-action sheet-close" aria-label={t("Back to overview")} onClick={onClose}>
                 <X size={19} aria-hidden="true" />
               </button>
@@ -151,15 +157,15 @@ export function BottomSheet({
           </button>
         </div>
       )}
-      {reportsLoading && activeTab === "overview" && <p className="sheet-peek" role="status">{t("Loading reports…")}</p>}
-      <div className="sheet-peek" hidden={reportsLoading || pickingLocation || activeTab !== "overview"}>
+      {reportsLoading && isOverview && <p className="sheet-peek" role="status">{t("Loading reports…")}</p>}
+      <div className="sheet-peek" hidden={reportsLoading || pickingLocation || (!isOverview && !isFeed)}>
         <dl className="status-grid">
           <div><dt>{t("Active")}</dt><dd>{summary.active}</dd></div>
           <div data-tone="danger"><dt>{t("High risk")}</dt><dd>{summary.hazard}</dd></div>
           <div data-tone="clear"><dt>{t("Cleared")}</dt><dd>{summary.cleared}</dd></div>
           <div data-tone="expired"><dt>{t("Expired")}</dt><dd>{summary.expired}</dd></div>
         </dl>
-        {topHazard && priority ? (
+        {isOverview && (topHazard && priority ? (
           <button type="button" className="priority-report" data-tone={priority.tone} onClick={() => onSelectPin(topHazard.id)}>
             <span className="priority-copy">
               <span className="priority-label"><span className="severity-dot" data-tone={priority.tone} />{priority.label}{topHazard.depthCm ? ` · ${topHazard.depthCm} cm` : ""}</span>
@@ -171,12 +177,13 @@ export function BottomSheet({
         ) : (
           <p className="priority-empty">{t(summary.active > 0 ? "No active hazards reported." : hasActiveZone
             ? "No active reports in this zone." : "No active reports.")}</p>
-        )}
-        {!expanded && recentReportsButton}
-        {!expanded && browseReportsButton}
+        ))}
+        {isOverview && !expanded && recentReportsButton}
+        {isOverview && !expanded && browseReportsButton}
       </div>
       <div id="dispatch-panel" ref={contentRef} className="sheet-content aras-scroll" hidden={pickingLocation}>
-        {activeTab === "overview" && !reportsLoading && (
+        {isFeed && <h2 className="sheet-feed-desktop sheet-feed-title">{panelTitle}</h2>}
+        {isOverview && !reportsLoading && (
           <div className="overview-feed">
             {expanded && recentReportsButton}
             {browseReportsButton}

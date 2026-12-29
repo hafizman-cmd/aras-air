@@ -4,7 +4,7 @@ import { Localized, useLanguage } from "@/components/LanguageProvider";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { Phone } from "lucide-react";
-import { useCallback, useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import { GUIDE_DISMISSAL_KEY, readLocalPreference, writeLocalPreference } from "@/lib/browser-storage";
 import { CLIENT_COOLDOWN_MS, MALAYSIA_EMERGENCY_CONTACTS, MALAYSIA_OVERVIEW, NEARBY_REPORT_RADIUS_KM } from "@/lib/constants";
 import { getReportCategory, getReportPresentation } from "@/lib/categories";
@@ -47,6 +47,16 @@ import { ReportComposer } from "./ReportComposer";
 import { TopBar } from "./TopBar";
 import { ZoneActions } from "./ZoneActions";
 import { ZoneManagerPanel } from "./ZoneManagerPanel";
+
+const DETAIL_BACK_LABELS = {
+  overview: "Back to overview",
+  feed: "Back to reports",
+  nearby: "Nearby reports",
+  group: "Reports at this spot",
+  report: "Back to draft",
+  zones: "Back to zones",
+  emergency: "Emergency contacts",
+} as const;
 
 const FloodMap = dynamic(() => import("./FloodMap"), {
   ssr: false,
@@ -102,7 +112,13 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
 
   const [expanded, setExpanded] = useState(false);
   const [activeTab, setActiveTab] = useState<SheetTab>("overview");
-  const [detailBackTab, setDetailBackTab] = useState<"feed" | "nearby" | "group" | "report">("feed");
+  const [detailOrigin, setDetailOrigin] = useState<{
+    tab: Exclude<SheetTab, "detail">;
+    expanded: boolean;
+    scrollTop: number;
+  }>({ tab: "feed", expanded: true, scrollTop: 0 });
+  const sheetContentRef = useRef<HTMLDivElement>(null);
+  const nextSheetScrollTop = useRef(0);
   const [reportGroup, setReportGroup] = useState<{ ids: Set<string>; nearby: boolean }>();
   const [pickingLocation, setPickingLocation] = useState(false);
   const [selectedPinId, setSelectedPinId] = useState<string | null>(null);
@@ -472,7 +488,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
       || Date.parse(b.pin.updatedAt) - Date.parse(a.pin.updatedAt))[0]?.pin,
   [overviewPins, nowMs]);
 
-  const reportTab = activeTab === "detail" ? detailBackTab : activeTab;
+  const reportTab = activeTab === "detail" ? detailOrigin.tab : activeTab;
   const showingNearby = reportTab === "nearby" || (reportTab === "group" && reportGroup?.nearby === true);
   const reportScopePins = showingNearby ? nearbyPins : overviewPins;
   const filteredPins = useMemo(() => {
@@ -503,12 +519,24 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
     [visiblePins, selectedPinId]
   );
 
+  useLayoutEffect(() => {
+    if (sheetContentRef.current) sheetContentRef.current.scrollTop = nextSheetScrollTop.current;
+    nextSheetScrollTop.current = 0;
+  }, [activeTab]);
+
+  const returnFromDetail = useCallback(() => {
+    nextSheetScrollTop.current = detailOrigin.scrollTop;
+    setActiveTab(detailOrigin.tab);
+    setExpanded(detailOrigin.expanded);
+    if (detailOrigin.tab === "overview") setSelectedPinId(null);
+  }, [detailOrigin]);
+
   useEffect(() => {
     if (activeTab === "detail" && !selectedPin) {
       setSelectedPinId(null);
-      setActiveTab(detailBackTab);
+      returnFromDetail();
     }
-  }, [activeTab, detailBackTab, selectedPin]);
+  }, [activeTab, returnFromDetail, selectedPin]);
 
   const onlineDetailPinId = activeTab === "detail" && isOnline && selectedPin &&
     selectedPin.hasPhoto !== false && isPinPhotoVisible(selectedPin, nowMs) ? selectedPin.id : undefined;
@@ -524,13 +552,13 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
     setGuideOpen(null);
     setSelectedPinId(pinId);
     if (activeTab !== "detail") {
-      setDetailBackTab(activeTab === "nearby" || activeTab === "group" || activeTab === "report" ? activeTab : "feed");
+      setDetailOrigin({ tab: activeTab, expanded, scrollTop: sheetContentRef.current?.scrollTop ?? 0 });
     }
     setActiveTab("detail");
     setExpanded(true);
     const pin = visiblePins.find((candidate) => candidate.id === pinId);
     if (pin && !pin.isPendingSync && navigator.onLine) recordReportView(pinId);
-  }, [activeTab, visiblePins]);
+  }, [activeTab, expanded, visiblePins]);
 
   const handleSelectReportGroup = (pinIds: string[]) => {
     setReportGroup({ ids: new Set(pinIds), nearby: showingNearby });
@@ -663,7 +691,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
           }
           setPins((prev) => [pin, ...prev.filter((item) => item.id !== pin.id && item.id !== optimisticPin.id)]);
           setSelectedPinId(pin.id);
-          setDetailBackTab(zone.slug && pin.zoneSlug === null ? "nearby" : "feed");
+          setDetailOrigin({ tab: zone.slug && pin.zoneSlug === null ? "nearby" : "feed", expanded: true, scrollTop: 0 });
           setActiveTab("detail");
         } else {
           setPins((prev) => prev.filter((item) => item.id !== optimisticPin.id));
@@ -910,6 +938,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
         </section>
 
         <BottomSheet
+          contentRef={sheetContentRef}
           expanded={expanded}
           activeTab={activeTab}
           hasActiveZone={!!displayZone.slug}
@@ -1007,8 +1036,8 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
               photoPreview={submittedPhoto?.pinId === onlineDetailPinId ? submittedPhoto?.url : undefined}
               onPhotoSettled={discardSubmittedPhoto}
               votingAction={votingAction}
-              backLabel={({ feed: "Reports", nearby: "Nearby reports", group: "Reports at this spot", report: "Back to draft" } as const)[detailBackTab]}
-              onBack={() => setActiveTab(detailBackTab)}
+              backLabel={DETAIL_BACK_LABELS[detailOrigin.tab]}
+              onBack={returnFromDetail}
               hasReportDraft={hasReportDraft}
               onReportCurrent={() => {
                 if (!hasReportDraft) {

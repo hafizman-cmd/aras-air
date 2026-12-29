@@ -117,6 +117,7 @@ export const malayMessages = {
   "Collapse": "Kecilkan",
   "Expand": "Kembangkan",
   "Back to overview": "Kembali ke ringkasan",
+  "Back to reports": "Kembali ke senarai laporan",
   "Tap the map or use your current GPS location.": "Ketik peta atau gunakan lokasi GPS anda.",
   "Use this location": "Guna lokasi ini",
   "Active": "Aktif",

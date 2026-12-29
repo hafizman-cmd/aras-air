@@ -558,6 +558,7 @@ button:disabled { cursor: default; opacity: .55; }
 .sheet-grip, .sheet-toggle.action { display: none; }
 .sheet-heading { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; gap: 8px; padding: 16px 18px 12px; }
 .sheet-heading h1 { font-size: 25px; font-weight: 720; line-height: 1.15; letter-spacing: -.035em; }
+.sheet-feed-desktop { display: none; }
 .sheet-peek { display: grid; gap: 10px; flex-shrink: 0; padding: 0 18px 12px; }
 .status-grid {
   display: grid;
@@ -960,6 +961,10 @@ fieldset:disabled .upload-photo { opacity: .65; cursor: default; }
 }
 
 @media (width > 850px) {
+  .sheet-feed-mobile { display: none; }
+  .sheet-feed-desktop { display: block; }
+  .sheet-feed-title { margin-bottom: 8px; font-size: 15px; font-weight: 720; }
+
   .dispatch-sheet[data-compact-overview="true"] {
     align-self: start;
     max-height: 100%;
