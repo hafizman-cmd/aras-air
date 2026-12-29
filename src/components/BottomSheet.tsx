@@ -102,7 +102,13 @@ export function BottomSheet({
   }, [activeTab]);
 
   return (
-    <section className="dispatch-sheet" data-expanded={expanded} data-picking={pickingLocation} aria-labelledby="dispatch-title">
+    <section
+      className="dispatch-sheet"
+      data-compact-overview={activeTab === "overview" && !hasActiveZone}
+      data-expanded={expanded}
+      data-picking={pickingLocation}
+      aria-labelledby="dispatch-title"
+    >
       <div className="sheet-grip"
         onTouchStart={(event) => { touchY.current = event.touches[0].clientY; }}
         onTouchEnd={(event) => {

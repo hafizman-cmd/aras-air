@@ -959,6 +959,15 @@ fieldset:disabled .upload-photo { opacity: .65; cursor: default; }
   .dispatch-sheet[data-expanded="false"] .notice { z-index: 2; inset: 8px 12px auto; }
 }
 
+@media (width > 850px) {
+  .dispatch-sheet[data-compact-overview="true"] {
+    align-self: start;
+    max-height: 100%;
+  }
+
+  .dispatch-sheet[data-compact-overview="true"] .overview-feed { margin-bottom: 0; }
+}
+
 @media (850px < width <= 1160px) {
   .app-header {
     column-gap: 12px;
