@@ -322,6 +322,17 @@ export class LocalRepository implements DataRepository {
       .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
   }
 
+  async listReportPublicationTimes(startMs: number, endMs: number): Promise<string[]> {
+    return this.getState().pins
+      .filter((pin) => {
+        // The starter store uses these IDs for sample reports.
+        if (pin.status === "hidden" || pin.isPendingSync || /^pin-(sm|pm)-\d+$/.test(pin.id)) return false;
+        const publishedAt = Date.parse(pin.createdAt);
+        return publishedAt >= startMs && publishedAt < endMs;
+      })
+      .map((pin) => pin.createdAt);
+  }
+
   async listAdminReports({ includeRecentlyExpiredAt }: { includeRecentlyExpiredAt?: number } = {}): Promise<AdminReport[]> {
     const nowMs = includeRecentlyExpiredAt ?? Date.now();
     return this.getState().pins

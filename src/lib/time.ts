@@ -1,7 +1,7 @@
 import type { HazardPin, PinStatus } from "./types";
 import { translate, type Language } from "./language";
 
-const MYT_OFFSET_MS = 8 * 60 * 60 * 1000;
+export const MYT_OFFSET_MS = 8 * 60 * 60 * 1000;
 const RECENT_REPORT_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 export function recentReportCutoff(nowMs: number): number {

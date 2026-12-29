@@ -82,8 +82,8 @@ export function FeedbackDialog({ screen, isOnline }: { screen: FeedbackScreen; i
       }}>
         <MessageSquare size={18} aria-hidden="true" /> <span>{t("Feedback")}</span>
       </button>
-      <dialog ref={dialog} className="feedback-dialog aras-scroll" aria-labelledby="feedback-title" onClose={finish}>
-        <div className="feedback-heading">
+      <dialog ref={dialog} className="app-dialog aras-scroll" aria-labelledby="feedback-title" onClose={finish}>
+        <div className="dialog-heading">
           {saved ? (
             <h2 id="feedback-title" tabIndex={-1} ref={successTitle}><CheckCircle2 size={22} aria-hidden="true" /> {t("Feedback sent")}</h2>
           ) : <h2 id="feedback-title">{t("Give app feedback")}</h2>}

@@ -4,7 +4,8 @@ import { useLanguage } from "@/components/LanguageProvider";
 import { ChevronDown, CircleHelp, MapPin, Plus, Waves } from "lucide-react";
 import type { RefObject } from "react";
 import type { FeedbackScreen } from "@/lib/feedback";
-import type { FloodMode, Zone } from "@/lib/types";
+import type { Zone } from "@/lib/types";
+import { ActivityDialog } from "./ActivityDialog";
 import { FeedbackDialog } from "./FeedbackDialog";
 import { LanguageSwitch } from "./LanguageSwitch";
 import { ThemeToggle } from "./ThemeToggle";
@@ -15,17 +16,15 @@ interface TopBarProps {
   zoneSubtitle?: string;
   isOnline: boolean;
   feedbackScreen: FeedbackScreen;
-  guideOpen: boolean;
   guideButtonRef: RefObject<HTMLButtonElement | null>;
-  onToggleGuide: () => void;
+  onOpenGuide: () => void;
   onOpenZones: () => void;
-  onSwitchMode: (mode: FloodMode) => void;
   onOpenComposer: () => void;
 }
 
 export function TopBar({
-  zone, reportsLoading, zoneSubtitle, isOnline, feedbackScreen, guideOpen, guideButtonRef,
-  onToggleGuide, onOpenZones, onSwitchMode, onOpenComposer,
+  zone, reportsLoading, zoneSubtitle, isOnline, feedbackScreen, guideButtonRef,
+  onOpenGuide, onOpenZones, onOpenComposer,
 }: TopBarProps) {
   const { t } = useLanguage();
   const zoneName = zone.slug ? zone.name : t("All reports");
@@ -45,14 +44,7 @@ export function TopBar({
         <ChevronDown size={16} aria-hidden="true" />
       </button>
       <div className="header-controls">
-        <div className="mode-switch" role="group" aria-label={t("Flood mode")}>
-          <button type="button" aria-pressed={zone.mode === "flash"} onClick={() => onSwitchMode("flash")}>
-            {t("Flash")} <span>{t("2–4h")}</span>
-          </button>
-          <button type="button" aria-pressed={zone.mode === "monsoon"} onClick={() => onSwitchMode("monsoon")}>
-            {t("Monsoon")} <span>{t("3–24h")}</span>
-          </button>
-        </div>
+        <ActivityDialog />
         <div className="header-utilities">
           <div className="app-connection" data-offline={!isOnline}>
             <span className="connection-dot" aria-hidden="true" />
@@ -66,9 +58,9 @@ export function TopBar({
             ref={guideButtonRef}
             aria-label={t("Quick guide")}
             title={t("Quick guide")}
-            aria-expanded={guideOpen}
-            aria-controls={guideOpen ? "dispatch-guide" : undefined}
-            onClick={onToggleGuide}
+            aria-haspopup="dialog"
+            aria-controls="quick-guide-dialog"
+            onClick={onOpenGuide}
           >
             <CircleHelp size={20} aria-hidden="true" />
           </button>

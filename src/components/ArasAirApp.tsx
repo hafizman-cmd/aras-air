@@ -30,7 +30,6 @@ import type {
   CachedZoneSnapshot,
   CreatePinInput,
   EmergencyContact,
-  FloodMode,
   HazardPin,
   PendingQueueItem,
   PinStatus,
@@ -41,7 +40,7 @@ import type {
 import { BottomSheet, type ReportDataState, type SheetTab } from "./BottomSheet";
 import { CorridorOfflineCard } from "./CorridorOfflineCard";
 import { EmergencyPanel } from "./EmergencyPanel";
-import { FirstVisitGuide } from "./FirstVisitGuide";
+import { FirstVisitGuide, QuickGuideDialog } from "./FirstVisitGuide";
 import { OfflineBanner } from "./OfflineBanner";
 import { PinDetailPanel } from "./PinDetailPanel";
 import { PinList, PinRows } from "./PinList";
@@ -186,7 +185,8 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, initialRepo
   const [nearbyData, setNearbyData] = useState<ReportDataState>({ at: null, source: "checking" });
   const [pins, setPins] = useState<HazardPin[]>(initialPins);
   const hasActiveZone = !!zone.slug;
-  const [guideOpen, setGuideOpen] = useState<"first-visit" | "reopened" | null>(null);
+  const [showFirstVisitGuide, setShowFirstVisitGuide] = useState(false);
+  const guideDialogRef = useRef<HTMLDialogElement>(null);
   const guideButtonRef = useRef<HTMLButtonElement>(null);
   const [locatedView, setLocatedView] = useState<MapView>();
 
@@ -282,7 +282,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, initialRepo
 
   useEffect(() => {
     const firstVisit = isHome && window.location.pathname === "/" && readLocalPreference(GUIDE_DISMISSAL_KEY) !== "dismissed";
-    setGuideOpen(firstVisit ? "first-visit" : null);
+    setShowFirstVisitGuide(firstVisit);
   }, [isHome]);
 
   useEffect(() => {
@@ -677,7 +677,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, initialRepo
   }, []);
 
   const handleSelectPin = useCallback((pinId: string) => {
-    setGuideOpen(null);
+    setShowFirstVisitGuide(false);
     setSelectedPinId(pinId);
     if (activeTab !== "detail") {
       setDetailOrigin({ tab: activeTab, expanded, scrollTop: sheetContentRef.current?.scrollTop ?? 0 });
@@ -690,7 +690,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, initialRepo
 
   const handleSelectReportGroup = (pinIds: string[]) => {
     setReportGroup({ ids: new Set(pinIds), nearby: showingNearby });
-    setGuideOpen(null);
+    setShowFirstVisitGuide(false);
     setActiveTab("group");
     setExpanded(true);
   };
@@ -707,7 +707,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, initialRepo
 
   const openZone = useCallback((target: Zone | null) => {
     const nextZone = target ?? MALAYSIA_OVERVIEW;
-    setGuideOpen(null);
+    setShowFirstVisitGuide(false);
     setActiveTab("overview");
     setExpanded(false);
     setPickingLocation(false);
@@ -717,26 +717,6 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, initialRepo
       router.push(nextZone.slug ? `/zone/${nextZone.slug}` : "/", { scroll: false });
     });
   }, [displayZone.slug, previewZone, router]);
-
-  const handleSwitchMode = useCallback(
-    (targetMode: FloodMode) => {
-      if (displayZone.mode === targetMode) return;
-      if (!displayZone.slug && !loadingZone) {
-        setZone((current) => ({ ...current, mode: targetMode }));
-        return;
-      }
-      const targetZone = zones.find((z) => z.mode === targetMode);
-      if (targetZone) {
-        openZone(targetZone);
-      } else {
-        showNotice(targetMode === "flash" ? "No flash zone is available yet." : "No monsoon zone is available yet.");
-        setActiveTab("zones");
-        setPickingLocation(false);
-        setExpanded(true);
-      }
-    },
-    [displayZone, loadingZone, zones, openZone, showNotice]
-  );
 
   const handleCopy = useCallback(async (kind: "link" | "summary") => {
     const url = buildZoneShareUrl(zone.slug);
@@ -978,7 +958,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, initialRepo
   }, [zone.slug, showNotice]);
 
   const openPanel = (tab: SheetTab) => {
-    setGuideOpen(null);
+    setShowFirstVisitGuide(false);
     setPickingLocation(false);
     setActiveTab(tab);
     setExpanded(true);
@@ -1007,7 +987,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, initialRepo
 
   const dismissGuide = () => {
     writeLocalPreference(GUIDE_DISMISSAL_KEY, "dismissed");
-    setGuideOpen(null);
+    setShowFirstVisitGuide(false);
     guideButtonRef.current?.focus({ preventScroll: true });
   };
 
@@ -1038,11 +1018,9 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, initialRepo
           : undefined}
         isOnline={isOnline}
         feedbackScreen={pickingLocation ? "report" : (activeTab === "group" || activeTab === "outbox") ? "map" : expanded || activeTab === "overview" ? activeTab : "map"}
-        guideOpen={guideOpen === "reopened"}
         guideButtonRef={guideButtonRef}
-        onToggleGuide={() => guideOpen === "reopened" ? dismissGuide() : setGuideOpen("reopened")}
+        onOpenGuide={() => guideDialogRef.current?.showModal()}
         onOpenZones={() => openPanel("zones")}
-        onSwitchMode={handleSwitchMode}
         onOpenComposer={() => {
           if (!hasReportDraft) {
             setConfirmedCoords(null);
@@ -1052,6 +1030,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, initialRepo
           openPanel("report");
         }}
       />
+      <QuickGuideDialog dialog={guideDialogRef} onDismiss={dismissGuide} onChooseZone={() => openPanel("zones")} />
 
       <OfflineBanner
         isOnline={isOnline}
@@ -1065,12 +1044,10 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, initialRepo
       />
 
       <div className="dispatch-workspace" data-panel-expanded={expanded && !pickingLocation}>
-        {guideOpen && (
+        {showFirstVisitGuide && (
           <FirstVisitGuide
-            key={guideOpen}
-            compact={guideOpen === "first-visit"}
             onDismiss={dismissGuide}
-            onOpenGuide={() => setGuideOpen("reopened")}
+            onOpenGuide={() => guideDialogRef.current?.showModal()}
             onChooseZone={() => {
               writeLocalPreference(GUIDE_DISMISSAL_KEY, "dismissed");
               openPanel("zones");

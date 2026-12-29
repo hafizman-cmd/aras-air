@@ -116,6 +116,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
   if (url.pathname === "/api/pins" && url.searchParams.get("nearby") === "1") return;
+  if (url.pathname === "/api/activity") return;
 
   // 2. JSON API GET routes: network-first, fallback to last cached response.
   if (url.pathname.startsWith("/api/")) {

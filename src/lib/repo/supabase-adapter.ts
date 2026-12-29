@@ -161,7 +161,7 @@ async function listVisiblePins(zoneFilter: string | undefined, includeRecent: bo
   });
 }
 
-async function listPinRows<T extends PinRow>(query: Record<string, string>): Promise<T[]> {
+async function listPinRows<T extends Pick<PinRow, "id">>(query: Record<string, string>): Promise<T[]> {
   const pageSize = 500;
   const pins = new Map<string, T>();
   for (let offset = 0; ; offset += pageSize) {
@@ -274,6 +274,18 @@ export class SupabaseRepository implements DataRepository {
     if (zoneSlug === null) return listVisiblePins("is.null", includeRecent);
     const zone = await this.getZoneBySlug(zoneSlug);
     return zone ? listVisiblePins(`eq.${zone.id}`, includeRecent) : [];
+  }
+
+  async listReportPublicationTimes(startMs: number, endMs: number): Promise<string[]> {
+    const start = new Date(startMs).toISOString();
+    const end = new Date(endMs).toISOString();
+    const rows = await listPinRows<Pick<PinRow, "id" | "created_at">>({
+      select: "id,created_at",
+      and: `(created_at.gte.${start},created_at.lt.${end})`,
+      status: "neq.hidden",
+      order: "created_at.asc,id.asc",
+    });
+    return rows.map((row) => row.created_at);
   }
 
   async listAdminReports({ includeRecentlyExpiredAt }: { includeRecentlyExpiredAt?: number } = {}): Promise<AdminReport[]> {
