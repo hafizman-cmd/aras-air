@@ -45,7 +45,10 @@ async function readPins(request: Request) {
       || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
       return NextResponse.json({ message: "Provide a valid map centre." }, { status: 400 });
     }
-    const visiblePins = (await repo.listPins(null, includeRecent)).filter(isVisible);
+    const readStarted = performance.now();
+    const pins = await repo.listPins(null, includeRecent);
+    const readMs = performance.now() - readStarted;
+    const visiblePins = pins.filter(isVisible);
     const nearbyPins = visiblePins
       .map((pin) => ({ pin, distance: haversineMeters(lat, lng, pin.lat, pin.lng) }))
       .filter(({ distance }) => distance <= NEARBY_REPORT_RADIUS_KM * 1000)
@@ -55,13 +58,20 @@ async function readPins(request: Request) {
     const recent = nearbyPins.filter(({ pin }) => isRecentlyExpiredPin(pin, now)).slice(0, 50);
     const selectedId = url.searchParams.get("selected");
     const selectedPin = selectedId ? visiblePins.find((pin) => pin.id === selectedId) : undefined;
-    return NextResponse.json({ pins: [...active, ...cleared, ...recent].map(({ pin }) => pin), selectedPin, generatedAt });
+    return NextResponse.json(
+      { pins: [...active, ...cleared, ...recent].map(({ pin }) => pin), selectedPin, generatedAt },
+      { headers: { "Server-Timing": `repository;dur=${readMs.toFixed(2)}` } },
+    );
   }
 
+  const readStarted = performance.now();
   const [pins, zones] = await Promise.all([repo.listPins(zoneSlug, includeRecent), zoneSlug ? [] : repo.listZones()]);
+  const readMs = performance.now() - readStarted;
   const publishedSlugs = new Set(zones.map(({ slug }) => slug));
-  return NextResponse.json({ pins: pins.filter((pin) => isVisible(pin) &&
-    (zoneSlug || pin.zoneSlug === null || publishedSlugs.has(pin.zoneSlug))), generatedAt });
+  return NextResponse.json(
+    { pins: pins.filter((pin) => isVisible(pin) && (zoneSlug || pin.zoneSlug === null || publishedSlugs.has(pin.zoneSlug))), generatedAt },
+    { headers: { "Server-Timing": `repository;dur=${readMs.toFixed(2)}` } },
+  );
 }
 
 export async function POST(request: Request) {

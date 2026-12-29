@@ -6,6 +6,8 @@ Initial expiry options in `src/lib/categories.ts` are 2, 3 or 4 hours for Flash 
 
 New road closure reports use the existing `road_closed` category. Supabase and the API also accept `road_cut_off` for existing pins and queued submissions. Both values use the same label, filter, and summary count.
 
+Shared `/report/[id]` links resolve the public record by ID, including reports outside published zones. They preserve the recent-report window and show an expiry message for older links. Hidden reports and reports in archived zones are unavailable through these links.
+
 ## Persistence
 
 Server pages and API handlers select a cached repository through `src/lib/repo/index.ts`. Check the `DataRepository` contract in `types.ts` alongside both adapters when changing behavior.
@@ -20,6 +22,10 @@ Server pages and API handlers select a cached repository through `src/lib/repo/i
 - Public OpenStreetMap tiles use the browser HTTP cache. Explicit offline tile downloads require `NEXT_PUBLIC_OFFLINE_TILES=true` and a non-OSM host that permits downloads. Reports can be saved separately.
 - `src/lib/offline/db.ts` stores emergency contacts, zone snapshots and a queue with unique idempotency keys. Background Sync signals open clients to replay the queue.
 - `sync-manager.ts` reuses keys on retries. Votes also deduplicate by pin, voter and action. Vote 404/409 responses end replay for that item. Network failures, 5xx, 408 and 429 stay pending. Other HTTP 4xx errors mark items failed.
+
+## Report refresh
+
+Visible tabs refresh board data every 30 seconds. Hidden tabs stop polling and refresh when shown again. The zone and pins endpoints expose repository-read duration via `Server-Timing`. Use the [polling check](FB_GROUP_TEST_CHECKLIST.md#automated-checks) to measure request and response costs with representative report data.
 
 ## Deployment checks
 

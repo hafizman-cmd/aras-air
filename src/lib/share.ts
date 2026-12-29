@@ -39,14 +39,21 @@ export function computeZoneSummary(pins: HazardPin[], nowMs: number = Date.now()
   };
 }
 
-export function buildZoneShareUrl(slug: string, baseUrl?: string): string {
+function shareBaseUrl(baseUrl?: string): string {
   const rawBase =
     baseUrl ||
     process.env.NEXT_PUBLIC_APP_URL ||
     (typeof window !== "undefined" ? window.location.origin : "") ||
     "http://localhost:3000";
-  const normalized = rawBase.replace(/\/+$/, "");
-  return `${normalized}/zone/${slug}`;
+  return rawBase.replace(/\/+$/, "");
+}
+
+export function buildZoneShareUrl(slug: string, baseUrl?: string): string {
+  return `${shareBaseUrl(baseUrl)}/zone/${slug}`;
+}
+
+export function buildReportShareUrl(id: string, baseUrl?: string): string {
+  return `${shareBaseUrl(baseUrl)}/report/${encodeURIComponent(id)}`;
 }
 
 export function buildPlainTextSummary(

@@ -21,6 +21,7 @@ export interface DataRepository {
   getZoneBySlug(slug: string): Promise<Zone | null>;
   createZone(input: CreateZoneInput): Promise<Zone>;
   getZonePayload(slug: string, includeRecent?: boolean): Promise<ZonePayload | null>;
+  getSharedPin(id: string): Promise<HazardPin | null>;
   listPins(zoneSlug?: string | null, includeRecent?: boolean): Promise<HazardPin[]>;
   listAdminReports(options?: { includeRecentlyExpiredAt?: number }): Promise<AdminReport[]>;
   recordPinView(id: string): Promise<void>;

@@ -13,6 +13,7 @@ export interface CorridorCacheProgress {
 export async function saveCorridorForOffline(
   zone: Zone,
   pins: HazardPin[],
+  reportsAt: string | null,
   onProgress?: (progress: CorridorCacheProgress) => void
 ): Promise<CachedZoneSnapshot> {
   const zooms =
@@ -80,6 +81,7 @@ export async function saveCorridorForOffline(
     zone,
     pins,
     savedAt: new Date().toISOString(),
+    reportsAt,
     tileCount: cachedTiles,
     approxBytes,
     tileSource: OFFLINE_TILES_ENABLED ? TILE_URL_TEMPLATE : undefined,

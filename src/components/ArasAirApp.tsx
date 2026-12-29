@@ -16,14 +16,15 @@ import {
   type CorridorCacheProgress,
 } from "@/lib/offline/corridor-cache";
 import {
+  changePendingAction,
   getCachedEmergencyContacts,
   getOrCreateClientToken,
   getZoneSnapshot,
   listPendingActions,
   listZoneSnapshots,
 } from "@/lib/offline/db";
-import { flushPendingQueue, getRejectedReportLocationMessage, pendingPinId, postCreatePin, queueCreatePin, queueVotePin, SubmissionError } from "@/lib/offline/sync-manager";
-import { buildPlainTextSummary, buildZoneShareUrl, computeZoneSummary } from "@/lib/share";
+import { flushPendingQueue, pendingPinId, postCreatePin, queueCreatePin, queueVotePin, retryFailedAction, SubmissionError } from "@/lib/offline/sync-manager";
+import { buildPlainTextSummary, buildReportShareUrl, buildZoneShareUrl, computeZoneSummary } from "@/lib/share";
 import { getEffectiveStatus, isPinPhotoVisible, isRecentlyExpiredPin } from "@/lib/time";
 import type {
   CachedZoneSnapshot,
@@ -31,18 +32,20 @@ import type {
   EmergencyContact,
   FloodMode,
   HazardPin,
+  PendingQueueItem,
   PinStatus,
   ReportCategory,
   VoteAction,
   Zone,
 } from "@/lib/types";
-import { BottomSheet, type SheetTab } from "./BottomSheet";
+import { BottomSheet, type ReportDataState, type SheetTab } from "./BottomSheet";
 import { CorridorOfflineCard } from "./CorridorOfflineCard";
 import { EmergencyPanel } from "./EmergencyPanel";
 import { FirstVisitGuide } from "./FirstVisitGuide";
 import { OfflineBanner } from "./OfflineBanner";
 import { PinDetailPanel } from "./PinDetailPanel";
 import { PinList, PinRows } from "./PinList";
+import { SavedReports } from "./SavedReports";
 import { ReportComposer } from "./ReportComposer";
 import { TopBar } from "./TopBar";
 import { ZoneActions } from "./ZoneActions";
@@ -54,6 +57,7 @@ const DETAIL_BACK_LABELS = {
   nearby: "Nearby reports",
   group: "Reports at this spot",
   report: "Back to draft",
+  outbox: "Reports on this device",
   zones: "Back to zones",
   emergency: "Emergency contacts",
 } as const;
@@ -71,12 +75,84 @@ interface ArasAirAppProps {
   initialZone: Zone;
   initialZones: Zone[];
   initialPins: HazardPin[];
+  initialReportsAt: string;
+  initialSharedPin?: HazardPin;
   isHome?: boolean;
 }
 
 type MapView = { lat: number; lng: number; zoom: number };
 const NO_PINS: HazardPin[] = [];
 const viewedReportsWithoutStorage = new Set<string>();
+
+async function fetchReportData(url: string, signal?: AbortSignal) {
+  const request = new AbortController();
+  const abort = () => request.abort();
+  signal?.addEventListener("abort", abort, { once: true });
+  const timeout = window.setTimeout(abort, 12_000);
+  try {
+    const response = await fetch(url, { cache: "no-store", signal: request.signal });
+    if (!response.ok) throw new Error("Report refresh failed");
+    const data = await response.json() as { pins: HazardPin[]; selectedPin?: HazardPin; zone?: Zone; generatedAt: string };
+    if (!Array.isArray(data.pins) || !Number.isFinite(Date.parse(data.generatedAt))) throw new Error("Invalid report data");
+    return { ...data, cached: response.headers.has("X-Aras-Report-Cache") };
+  } finally {
+    window.clearTimeout(timeout);
+    signal?.removeEventListener("abort", abort);
+  }
+}
+
+function pollVisibleReports(start: () => void, refresh?: () => void, delay = 0) {
+  let startTimer: number | undefined;
+  let pollTimer: number | undefined;
+  const stop = () => {
+    window.clearTimeout(startTimer);
+    window.clearInterval(pollTimer);
+  };
+  const startIfVisible = () => {
+    stop();
+    if (document.visibilityState === "hidden") return;
+    if (delay) startTimer = window.setTimeout(start, delay);
+    else start();
+    if (refresh) pollTimer = window.setInterval(refresh, 30_000);
+  };
+
+  startIfVisible();
+  document.addEventListener("visibilitychange", startIfVisible);
+  return () => {
+    stop();
+    document.removeEventListener("visibilitychange", startIfVisible);
+  };
+}
+
+async function shareUrl(title: string, url: string): Promise<boolean> {
+  if (typeof navigator.share !== "function") return false;
+  try {
+    await navigator.share({ title, url });
+    return true;
+  } catch (error) {
+    return error instanceof DOMException && error.name === "AbortError";
+  }
+}
+
+async function copyText(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    const focused = document.activeElement;
+    document.body.appendChild(area);
+    area.select();
+    try {
+      if (!document.execCommand("copy")) throw new Error("Clipboard unavailable");
+    } finally {
+      area.remove();
+      if (focused instanceof HTMLElement) focused.focus();
+    }
+  }
+}
 
 function recordReportView(pinId: string) {
   const key = `arasair_report_view:${pinId}`;
@@ -95,7 +171,7 @@ function recordReportView(pinId: string) {
   }).catch(() => {});
 }
 
-export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = false }: ArasAirAppProps) {
+export function ArasAirApp({ initialZone, initialZones, initialPins, initialReportsAt, initialSharedPin, isHome = false }: ArasAirAppProps) {
   const { language, t } = useLanguage();
   const router = useRouter();
 
@@ -104,24 +180,28 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
   const [, startZoneNavigation] = useTransition();
   const loadingZone = displayZone.slug !== zone.slug;
   const [zones, setZones] = useState<Zone[]>(initialZones);
+  const [boardData, setBoardData] = useState<ReportDataState & { slug: string }>({
+    slug: initialZone.slug, at: initialReportsAt, source: "checking",
+  });
+  const [nearbyData, setNearbyData] = useState<ReportDataState>({ at: null, source: "checking" });
   const [pins, setPins] = useState<HazardPin[]>(initialPins);
   const hasActiveZone = !!zone.slug;
   const [guideOpen, setGuideOpen] = useState<"first-visit" | "reopened" | null>(null);
   const guideButtonRef = useRef<HTMLButtonElement>(null);
   const [locatedView, setLocatedView] = useState<MapView>();
 
-  const [expanded, setExpanded] = useState(false);
-  const [activeTab, setActiveTab] = useState<SheetTab>("overview");
+  const [expanded, setExpanded] = useState(Boolean(initialSharedPin));
+  const [activeTab, setActiveTab] = useState<SheetTab>(initialSharedPin ? "detail" : "overview");
   const [detailOrigin, setDetailOrigin] = useState<{
     tab: Exclude<SheetTab, "detail">;
     expanded: boolean;
     scrollTop: number;
-  }>({ tab: "feed", expanded: true, scrollTop: 0 });
+  }>({ tab: initialSharedPin ? "overview" : "feed", expanded: !initialSharedPin, scrollTop: 0 });
   const sheetContentRef = useRef<HTMLDivElement>(null);
   const nextSheetScrollTop = useRef(0);
   const [reportGroup, setReportGroup] = useState<{ ids: Set<string>; nearby: boolean }>();
   const [pickingLocation, setPickingLocation] = useState(false);
-  const [selectedPinId, setSelectedPinId] = useState<string | null>(null);
+  const [selectedPinId, setSelectedPinId] = useState<string | null>(initialSharedPin?.id ?? null);
   const [reportFit, setReportFit] = useState<{ id: number; zoneSlug: string; refreshed: boolean }>();
   const reportFitId = reportFit?.zoneSlug === zone.slug ? reportFit.id : 0;
   const [submittedPhoto, setSubmittedPhoto] = useState<{ pinId: string; url: string } | null>(null);
@@ -132,7 +212,9 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
 
   const [isOnline, setIsOnline] = useState<boolean>(true);
   const [pendingCount, setPendingCount] = useState<number>(0);
-  const [failedCount, setFailedCount] = useState<number>(0);
+  const [failedActions, setFailedActions] = useState<PendingQueueItem[]>([]);
+  const [editingReport, setEditingReport] = useState<PendingQueueItem | null>(null);
+  const [isUpdatingQueue, setIsUpdatingQueue] = useState(false);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const [reportSyncError, setReportSyncError] = useState<string | null>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
@@ -154,6 +236,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
   const [reportLocationRejected, setReportLocationRejected] = useState(false);
   const [hasReportDraft, setHasReportDraft] = useState(false);
   const [reportZoneSlug, setReportZoneSlug] = useState<string | null>(null);
+  const savedReport = editingReport ? editingReport.payload as CreatePinInput : undefined;
   const reportZone = zones.find((candidate) => candidate.slug === reportZoneSlug) ?? zone;
   const reportZones = useMemo(() => reportZone.slug ? [reportZone] : zones, [reportZone, zones]);
   const pickedZone = pickedCoords && (reportZone.slug ? reportZone : zones.find((candidate) => isPointInZone(pickedCoords, candidate)));
@@ -188,12 +271,14 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
     setZone(initialZone);
     setZones(initialZones);
     setPins(initialPins);
+    setBoardData({ slug: initialZone.slug, at: initialReportsAt, source: "checking" });
+    setNearbyData({ at: null, source: "checking" });
     setLocatedView(undefined);
-    setSelectedPinId(null);
+    setSelectedPinId(initialSharedPin?.id ?? null);
     setCategoryFilter("all");
     setStatusFilter("all");
     setSearchQuery("");
-  }, [initialZone, initialZones, initialPins]);
+  }, [initialZone, initialZones, initialPins, initialReportsAt, initialSharedPin]);
 
   useEffect(() => {
     const firstVisit = isHome && window.location.pathname === "/" && readLocalPreference(GUIDE_DISMISSAL_KEY) !== "dismissed";
@@ -218,16 +303,21 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
   useEffect(() => {
     if (!activeSlug || (!isOnline && !entryZoneSlug)) return;
     const controller = new AbortController();
+    let loading = false;
     const load = async (fitId = 0) => {
+      if (loading) return;
+      loading = true;
       const version = pinMutationVersion.current;
+      const isCurrent = () => !controller.signal.aborted && activeZoneRef.current === activeSlug
+        && version === pinMutationVersion.current;
       try {
-        const response = await fetch(`/api/zones/${encodeURIComponent(activeSlug)}?recent=1`, {
-          cache: "no-store",
-          signal: controller.signal,
-        });
-        if (!response.ok) return;
-        const data = await response.json() as { pins: HazardPin[] };
-        if (controller.signal.aborted || activeZoneRef.current !== activeSlug || version !== pinMutationVersion.current) return;
+        const data = await fetchReportData(`/api/zones/${encodeURIComponent(activeSlug)}?recent=1`, controller.signal);
+        if (!isCurrent()) return;
+        if (data.cached && !entryZoneSlug) {
+          setBoardData((prev) => ({ ...prev, source: "unavailable" }));
+          return;
+        }
+        setBoardData({ slug: activeSlug, at: data.generatedAt, source: data.cached ? "saved" : "live" });
         setPins((prev) => {
           const retained = prev.filter((pin) => !isOnline || pin.zoneSlug !== activeSlug || pin.isPendingSync);
           const ids = new Set(retained.map((pin) => pin.id));
@@ -235,26 +325,52 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
         });
         if (fitId) markReportFitRefreshed(fitId);
       } catch {
-        // The existing offline refresh can restore a saved corridor snapshot.
+        if (!isCurrent()) return;
+        setBoardData((prev) => ({
+          slug: activeSlug,
+          at: prev.slug === activeSlug ? prev.at : null,
+          source: "unavailable",
+        }));
+      } finally {
+        loading = false;
       }
     };
-    if (entryZoneSlug || zoneFitId) void load(zoneFitId);
-    const poll = isOnline ? window.setInterval(() => void load(), 30_000) : undefined;
+    const stopPolling = pollVisibleReports(() => void load(zoneFitId), isOnline ? () => void load() : undefined);
     return () => {
+      stopPolling();
       controller.abort();
-      window.clearInterval(poll);
     };
   }, [activeSlug, entryZoneSlug, isOnline, zoneFitId, markReportFitRefreshed]);
 
   useEffect(() => {
-    setActiveTab("overview");
-    setExpanded(false);
+    setActiveTab(initialSharedPin ? "detail" : "overview");
+    setExpanded(Boolean(initialSharedPin));
     setPickingLocation(false);
     setConfirmedCoords(null);
     setHasReportDraft(false);
+    setEditingReport(null);
     setReportZoneSlug(null);
     setCopied(null);
-  }, [initialZone.slug]);
+  }, [initialZone.slug, initialSharedPin]);
+
+  const updateQueueStatus = useCallback((items: PendingQueueItem[]) => {
+    const failed = items.filter((item) => item.status === "failed");
+    setPendingCount(items.length - failed.length);
+    setFailedActions(failed);
+    const rejected = new Set(failed.filter((item) => item.type === "create_pin")
+      .map((item) => pendingPinId(item.idempotencyKey)));
+    if (rejected.size) setPins((prev) => prev.filter((pin) => !rejected.has(pin.id)));
+  }, []);
+
+  useEffect(() => {
+    if (activeTab !== "detail" || !failedActions.some((item) =>
+      item.type === "create_pin" && pendingPinId(item.idempotencyKey) === selectedPinId
+    )) return;
+
+    setSelectedPinId(null);
+    setActiveTab("outbox");
+    setExpanded(true);
+  }, [activeTab, failedActions, selectedPinId]);
 
   // Refresh queue counters and merge any locally queued pins into view.
   const refreshOfflineState = useCallback(async (activeSlug: string) => {
@@ -266,18 +382,21 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
     ]);
 
     if (activeZoneRef.current !== activeSlug) return;
-    setPendingCount(pending.length);
-    setFailedCount(pending.filter((i) => i.status === "failed").length);
-    const failedReport = pending.find((item) => item.type === "create_pin" && item.lastError);
-    setReportSyncError(failedReport ? getRejectedReportLocationMessage(failedReport) ?? failedReport.lastError : null);
+    updateQueueStatus(pending);
+    const delayedReport = pending.find((item) => item.type === "create_pin" && item.status !== "failed" && item.lastError);
+    setReportSyncError(delayedReport?.lastError ?? null);
     setSnapshot(savedSnap);
     setEmergencyContacts(cachedContacts);
-    if (savedSnap && !navigator.onLine) setPins(savedSnap.pins);
+    if (savedSnap && !navigator.onLine) {
+      setPins((prev) => [...savedSnap.pins.filter((pin) => !pin.isPendingSync), ...prev.filter((pin) => pin.isPendingSync)]);
+      setBoardData({ slug: activeSlug, at: savedSnap.reportsAt ?? null, source: "saved" });
+    }
     if (savedZones.length && !navigator.onLine) {
       setPins((prev) => {
         const reports = new Map(prev.map((pin) => [pin.id, pin]));
         for (const { pins } of savedZones) {
           for (const pin of pins) {
+            if (pin.isPendingSync) continue;
             const current = reports.get(pin.id);
             if (!current || current.updatedAt < pin.updatedAt) reports.set(pin.id, pin);
           }
@@ -288,7 +407,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
 
     // If we have queued create_pin items for this zone, keep them visible optimistically.
     const queuedCreates = pending.filter((item) => {
-      if (item.type !== "create_pin" || getRejectedReportLocationMessage(item) !== null) return false;
+      if (item.type !== "create_pin" || item.status === "failed") return false;
       const input = item.payload as CreatePinInput;
       return !activeSlug || input.zoneSlug === activeSlug || input.zoneSlug === null;
     });
@@ -334,20 +453,15 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
         return missing.length > 0 ? [...missing, ...prev] : prev;
       });
     }
-  }, [zones]);
+  }, [zones, updateQueueStatus]);
 
   // Trigger queue sync to server with retry/dedupe.
   const runQueueSync = useCallback(async () => {
     setIsSyncing(true);
     try {
       const result = await flushPendingQueue();
-      setPendingCount(result.remainingCount);
-      setFailedCount(result.failedCount);
+      updateQueueStatus(result.remaining);
       setReportSyncError(result.reportError);
-      if (result.rejectedLocationKeys.length > 0) {
-        const rejected = new Set(result.rejectedLocationKeys.map(pendingPinId));
-        setPins((prev) => prev.filter((pin) => !pin.isPendingSync || !rejected.has(pin.id)));
-      }
       if (result.syncedCount > 0) {
         pinMutationVersion.current += 1;
         const completed = new Map(result.syncedReports.map(({ pendingId, pinId }) => [pendingId, pinId]));
@@ -364,12 +478,11 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
         // Fetch fresh zone data to reconcile server IDs, votes, and timestamps.
         if (!zone.slug) return;
         try {
-          const res = await fetch(`/api/zones/${encodeURIComponent(zone.slug)}`, {
-            cache: "no-store",
-          });
-          if (res.ok && activeZoneRef.current === zone.slug) {
-            const data = (await res.json()) as { zone: Zone; pins: HazardPin[] };
-            setZone(data.zone);
+          const version = pinMutationVersion.current;
+          const data = await fetchReportData(`/api/zones/${encodeURIComponent(zone.slug)}?recent=1`);
+          if (!data.cached && activeZoneRef.current === zone.slug && version === pinMutationVersion.current) {
+            if (data.zone) setZone(data.zone);
+            setBoardData({ slug: zone.slug, at: data.generatedAt, source: "live" });
             setPins((prev) => {
               const ids = new Set(data.pins.map((pin) => pin.id));
               return [...data.pins, ...prev.filter((pin) => (pin.zoneSlug === null || pin.isPendingSync) && !ids.has(pin.id))];
@@ -384,7 +497,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
     } finally {
       setIsSyncing(false);
     }
-  }, [zone.slug, showNotice]);
+  }, [zone.slug, showNotice, updateQueueStatus]);
 
   // Monitor connectivity, Service Worker sync bridge, and TTL clock tick.
   useEffect(() => {
@@ -401,7 +514,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
     };
     const onOffline = () => {
       setIsOnline(false);
-      if (!zone.slug) void refreshOfflineState(zone.slug);
+      void refreshOfflineState(zone.slug);
       showNotice("Offline mode active. Reports will queue locally.");
     };
 
@@ -439,13 +552,24 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
   useEffect(() => {
     if (!isOnline) return;
     const controller = new AbortController();
+    let loading = false;
     const refresh = async (fitId = 0) => {
+      if (loading) return;
+      loading = true;
       const version = pinMutationVersion.current;
+      const isCurrent = () => !controller.signal.aborted && version === pinMutationVersion.current;
+      const markUnavailable = () => {
+        if (!isCurrent()) return;
+        if (hasActiveZone) setNearbyData((prev) => ({ ...prev, source: "unavailable" }));
+        else setBoardData((prev) => ({ ...prev, source: "unavailable" }));
+      };
       try {
-        const response = await fetch(pinsUrl, { signal: controller.signal, cache: "no-store" });
-        if (!response.ok) return;
-        const data = await response.json() as { pins: HazardPin[]; selectedPin?: HazardPin };
-        if (controller.signal.aborted || version !== pinMutationVersion.current) return;
+        const data = await fetchReportData(pinsUrl, controller.signal);
+        if (!isCurrent()) return;
+        if (data.cached) return markUnavailable();
+        const reportData = { at: data.generatedAt, source: "live" as const };
+        if (hasActiveZone) setNearbyData(reportData);
+        else setBoardData({ ...reportData, slug: "" });
         const ids = new Set(data.pins.map((pin) => pin.id));
         const report = data.selectedPin;
         if (report && !ids.has(report.id)) {
@@ -456,15 +580,14 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
           (pin.isPendingSync || (hasActiveZone && pin.zoneSlug !== null)))]);
         if (fitId) markReportFitRefreshed(fitId);
       } catch {
-        // Keep the visible reports during network interruptions.
+        markUnavailable();
+      } finally {
+        loading = false;
       }
     };
-    const start = overviewFitId ? undefined : window.setTimeout(() => void refresh(), 300);
-    if (overviewFitId) void refresh(overviewFitId);
-    const poll = window.setInterval(() => void refresh(), 30_000);
+    const stopPolling = pollVisibleReports(() => void refresh(overviewFitId), () => void refresh(), overviewFitId ? 0 : 300);
     return () => {
-      window.clearTimeout(start);
-      window.clearInterval(poll);
+      stopPolling();
       controller.abort();
     };
   }, [pinsUrl, hasActiveZone, isOnline, overviewFitId, markReportFitRefreshed]);
@@ -532,11 +655,16 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
   }, [detailOrigin]);
 
   useEffect(() => {
-    if (activeTab === "detail" && !selectedPin) {
+    if (activeTab === "detail" && !selectedPin && selectedPinId !== initialSharedPin?.id) {
       setSelectedPinId(null);
       returnFromDetail();
     }
-  }, [activeTab, returnFromDetail, selectedPin]);
+  }, [activeTab, returnFromDetail, selectedPin, selectedPinId, initialSharedPin]);
+
+  useEffect(() => {
+    if (initialSharedPin && activeTab === "detail" && selectedPin?.id === initialSharedPin.id
+      && getEffectiveStatus(selectedPin) !== "expired" && isOnline) recordReportView(initialSharedPin.id);
+  }, [activeTab, initialSharedPin, selectedPin, isOnline]);
 
   const onlineDetailPinId = activeTab === "detail" && isOnline && selectedPin &&
     selectedPin.hasPhoto !== false && isPinPhotoVisible(selectedPin, nowMs) ? selectedPin.id : undefined;
@@ -612,42 +740,48 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
 
   const handleCopy = useCallback(async (kind: "link" | "summary") => {
     const url = buildZoneShareUrl(zone.slug);
-    if (kind === "link" && typeof navigator.share === "function") {
-      try {
-        await navigator.share({ title: `Aras Air · ${zone.name}`, url });
-        return;
-      } catch (error) {
-        if (error instanceof DOMException && error.name === "AbortError") return;
-      }
-    }
-    const text = kind === "link" ? url : buildPlainTextSummary(zone, zonePins, url, Date.now(), language);
     try {
-      await navigator.clipboard.writeText(text);
+      if (kind === "link" && await shareUrl(`Aras Air: ${zone.name}`, url)) return;
+      const text = kind === "link" ? url : buildPlainTextSummary(zone, zonePins, url, Date.now(), language);
+      await copyText(text);
     } catch {
-      const area = document.createElement("textarea");
-      area.value = text;
-      area.style.position = "fixed";
-      area.style.opacity = "0";
-      const focused = document.activeElement;
-      document.body.appendChild(area);
-      area.select();
-      try {
-        if (!document.execCommand("copy")) throw new Error("Clipboard unavailable");
-      } catch {
-        showNotice("Clipboard unavailable in this browser.");
-        return;
-      } finally {
-        area.remove();
-        if (focused instanceof HTMLElement) focused.focus();
-      }
+      showNotice("Clipboard unavailable in this browser.");
+      return;
     }
     setCopied(kind);
     showNotice(kind === "link" ? "Zone link copied." : "Facebook / WhatsApp summary copied.");
   }, [zone, zonePins, language, showNotice]);
 
+  const handleShareReport = async (pin: HazardPin) => {
+    const url = buildReportShareUrl(pin.id);
+    try {
+      if (await shareUrl(`Aras Air: ${pin.streetName}`, url)) return;
+      await copyText(url);
+      showNotice("Report link copied.");
+    } catch {
+      showNotice("Clipboard unavailable in this browser.");
+    }
+  };
+
   const handleCreatePin = useCallback(
     async (input: CreatePinInput) => {
       if (!isPointInMalaysia(input)) throw new OutsideMalaysiaError();
+      if (editingReport) {
+        setIsSubmittingPin(true);
+        try {
+          // Save the corrected payload before sending it, in the same transaction that removes the old one.
+          await queueCreatePin(input, null, editingReport);
+          await refreshOfflineState(activeZoneRef.current);
+          setEditingReport(null);
+          setHasReportDraft(false);
+          setActiveTab("outbox");
+          if (navigator.onLine) void runQueueSync();
+          else showNotice("Saved on this device. Your report will publish after it syncs.");
+        } finally {
+          setIsSubmittingPin(false);
+        }
+        return;
+      }
       setIsSubmittingPin(true);
       const nowIso = new Date().toISOString();
       const isCurrentZone = input.zoneSlug === zone.slug;
@@ -738,7 +872,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
         setIsSubmittingPin(false);
       }
     },
-    [zone.slug, reportZone, showNotice]
+    [zone.slug, reportZone, showNotice, editingReport, refreshOfflineState, runQueueSync]
   );
 
   const handleVote = useCallback(
@@ -810,7 +944,12 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
     setIsCachingCorridor(true);
     setCacheProgress(null);
     try {
-      const saved = await saveCorridorForOffline(zone, zonePins, (p) => setCacheProgress(p));
+      const saved = await saveCorridorForOffline(
+        zone,
+        zonePins.filter((pin) => !pin.isPendingSync),
+        boardData.slug === zone.slug ? boardData.at : null,
+        setCacheProgress,
+      );
       if (activeZoneRef.current === zone.slug) {
         setSnapshot(saved);
         showNotice(saved.tileCount > 0 ? `Snapshot saved with ${saved.tileCount} map tiles.` : "Reports saved for offline use.");
@@ -820,7 +959,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
     } finally {
       setIsCachingCorridor(false);
     }
-  }, [zone, zonePins, showNotice]);
+  }, [zone, zonePins, boardData.slug, boardData.at, showNotice]);
 
   const handleClearCorridor = useCallback(async () => {
     setIsCachingCorridor(true);
@@ -845,6 +984,27 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
     setExpanded(true);
   };
 
+  const updateSavedReport = async (item: PendingQueueItem, action: "discard" | "retry") => {
+    if (action === "discard" && !window.confirm(t("Remove this update from this device?"))) return;
+    setIsUpdatingQueue(true);
+    try {
+      const changed = action === "discard"
+        ? await changePendingAction(item, null)
+        : await retryFailedAction(item);
+      if (editingReport?.id === item.id && changed) {
+        setEditingReport(null);
+        setHasReportDraft(false);
+      }
+      updateQueueStatus(await listPendingActions());
+      if (!changed) showNotice("This saved report has already changed. Open it again to continue.");
+      else if (action === "retry" && navigator.onLine) await runQueueSync();
+    } catch {
+      showNotice("Could not update the report saved on this device.");
+    } finally {
+      setIsUpdatingQueue(false);
+    }
+  };
+
   const dismissGuide = () => {
     writeLocalPreference(GUIDE_DISMISSAL_KEY, "dismissed");
     setGuideOpen(null);
@@ -861,6 +1021,13 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
     setSearchQuery("");
   };
 
+  const currentReportData: ReportDataState = activeTab === "nearby" && hasActiveZone
+    ? nearbyData
+    : boardData.slug === zone.slug ? boardData : { at: null, source: "checking" };
+  const displayedReportData: ReportDataState = isOnline
+    ? currentReportData
+    : { ...currentReportData, source: currentReportData.at || currentReportData.source === "saved" ? "saved" : "unavailable" };
+
   return (
     <main className="dispatch-app">
       <TopBar
@@ -870,7 +1037,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
           ? t("Your location is outside this zone")
           : undefined}
         isOnline={isOnline}
-        feedbackScreen={pickingLocation ? "report" : activeTab === "group" ? "map" : expanded || activeTab === "overview" ? activeTab : "map"}
+        feedbackScreen={pickingLocation ? "report" : (activeTab === "group" || activeTab === "outbox") ? "map" : expanded || activeTab === "overview" ? activeTab : "map"}
         guideOpen={guideOpen === "reopened"}
         guideButtonRef={guideButtonRef}
         onToggleGuide={() => guideOpen === "reopened" ? dismissGuide() : setGuideOpen("reopened")}
@@ -889,7 +1056,8 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
       <OfflineBanner
         isOnline={isOnline}
         pendingCount={pendingCount}
-        failedCount={failedCount}
+        failedCount={failedActions.length}
+        onOpenSavedReports={() => openPanel("outbox")}
         reportError={reportSyncError}
         isSyncing={isSyncing}
         lastSyncedAt={lastSyncedAt}
@@ -951,6 +1119,8 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
           reportLocationStatus={pickedCoords && (pickedZone
             ? t(isPointInZone(pickedCoords, pickedZone) ? "Inside {0}" : "Outside {0}", pickedZone.name)
             : t("Outside published zones"))}
+          reportData={displayedReportData}
+          editingSavedReport={editingReport !== null}
           reportLocationError={reportLocationRejected ? t(OUTSIDE_MALAYSIA_MESSAGE) : null}
           nowMs={nowMs}
           notice={notice}
@@ -1017,6 +1187,10 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
               statusFilter={statusFilter}
               searchQuery={searchQuery}
               nowMs={nowMs}
+              emptyMessage={displayedReportData.source === "checking" ? "Loading reports…"
+                : displayedReportData.source === "live" ? undefined
+                : displayedReportData.at || displayedReportData.source === "saved"
+                  ? "No matching reports in the saved data." : "Current report data is unavailable."}
               onCategoryFilterChange={setCategoryFilter}
               onStatusFilterChange={setStatusFilter}
               onSearchQueryChange={setSearchQuery}
@@ -1028,6 +1202,15 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
             <PinRows pins={groupPins} selectedPinId={selectedPinId} nowMs={nowMs} onSelectPin={handleSelectPin} />
           ) : <p className="priority-empty">{t("No reports are currently visible at this spot.")}</p>)}
 
+          {activeTab === "detail" && initialSharedPin && selectedPinId === initialSharedPin.id && !selectedPin && (
+            <div className="panel-stack">
+              <h2 className="font-bold">{t(Date.parse(initialSharedPin.expiresAt) <= nowMs ? "Report expired" : "Report unavailable")}</h2>
+              <p className="priority-empty">{t(Date.parse(initialSharedPin.expiresAt) <= nowMs
+                ? "Current conditions are unknown." : "This report is no longer available on the public map.")}</p>
+              <button type="button" className="action justify-self-start" onClick={returnFromDetail}>{t("Open flood map")}</button>
+            </div>
+          )}
+
           {activeTab === "detail" && selectedPin && (
             <PinDetailPanel
               pin={selectedPin}
@@ -1038,6 +1221,7 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
               votingAction={votingAction}
               backLabel={DETAIL_BACK_LABELS[detailOrigin.tab]}
               onBack={returnFromDetail}
+              onShare={() => void handleShareReport(selectedPin)}
               hasReportDraft={hasReportDraft}
               onReportCurrent={() => {
                 if (!hasReportDraft) {
@@ -1052,20 +1236,47 @@ export function ArasAirApp({ initialZone, initialZones, initialPins, isHome = fa
             />
           )}
 
+          {activeTab === "outbox" && (
+            <SavedReports
+              items={failedActions}
+              busy={isUpdatingQueue || isSyncing || isSubmittingPin}
+              pendingCount={pendingCount}
+              onFixLocation={(item) => {
+                if (hasReportDraft && editingReport?.id !== item.id
+                  && !window.confirm(t("Discard your open draft and fix this saved report?"))) return;
+                if (editingReport?.id !== item.id) {
+                  const input = item.payload as CreatePinInput;
+                  setEditingReport(item);
+                  setReportZoneSlug(input.zoneSlug);
+                  setConfirmedCoords(null);
+                  setHasReportDraft(true);
+                }
+                openPanel("report");
+              }}
+              onUpdate={(item, action) => void updateSavedReport(item, action)}
+            />
+          )}
+
           {hasReportDraft && (
             <div hidden={activeTab !== "report"}>
+              {editingReport && <button type="button" className="action mb-2" disabled={isSubmittingPin} onClick={() => {
+                setEditingReport(null);
+                setHasReportDraft(false);
+                openPanel("outbox");
+              }}>{t("Cancel changes")}</button>}
               <ReportComposer
-                key={zone.slug}
+                key={editingReport?.id ?? zone.slug}
+                savedReport={savedReport}
                 zone={reportZone}
                 zones={zones}
                 existingPins={pins}
                 nowMs={nowMs}
                 confirmedCoords={confirmedCoords}
-                cooldownRemainingSec={cooldownRemainingSec}
+                cooldownRemainingSec={editingReport ? 0 : cooldownRemainingSec}
                 isSubmitting={isSubmittingPin}
                 onPickOnMap={() => {
                   setReportLocationRejected(false);
-                  setPickedCoords(confirmedCoords);
+                  setPickedCoords(confirmedCoords ?? (savedReport ? { lat: savedReport.lat, lng: savedReport.lng } : null));
                   setPickingLocation(true);
                 }}
                 onSelectZone={(nextZone) => setReportZoneSlug(nextZone.slug)}

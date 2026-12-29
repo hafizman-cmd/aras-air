@@ -28,11 +28,11 @@ const OFFLINE_PAGE = `<!doctype html>
 <body>
   <main id="en">
     <h1>Aras Air is offline</h1>
-    <p>This zone has not been cached on this device yet. Call BOMBA/PDRM 999 or APM/NADMA 03-8064 2400 for emergencies.</p>
+    <p>This page has not been cached on this device yet. Call BOMBA/PDRM 999 or APM/NADMA 03-8064 2400 for emergencies.</p>
   </main>
   <main id="ms">
     <h1>Aras Air di luar talian</h1>
-    <p>Zon ini belum disimpan pada peranti ini. Jika berlaku kecemasan, hubungi BOMBA/PDRM di 999 atau APM/NADMA di 03-8064 2400.</p>
+    <p>Halaman ini belum disimpan pada peranti ini. Jika berlaku kecemasan, hubungi BOMBA/PDRM di 999 atau APM/NADMA di 03-8064 2400.</p>
   </main>
 </body>
 </html>`;
@@ -129,7 +129,11 @@ self.addEventListener("fetch", (event) => {
           return response;
         } catch {
           const cached = await cache.match(request);
-          if (cached) return cached;
+          if (cached) {
+            const headers = new Headers(cached.headers);
+            headers.set("X-Aras-Report-Cache", "1");
+            return new Response(cached.body, { status: cached.status, headers });
+          }
           return new Response(
             JSON.stringify({ error: "OFFLINE", message: "Offline and no cached API data available." }),
             {
@@ -140,6 +144,15 @@ self.addEventListener("fetch", (event) => {
         }
       })
     );
+    return;
+  }
+
+  // Shared report links resolve against the current public record.
+  if (request.mode === "navigate" && url.pathname.startsWith("/report/")) {
+    event.respondWith(fetch(request).catch(() => new Response(OFFLINE_PAGE, {
+      status: 503,
+      headers: { "Content-Type": "text/html; charset=utf-8" },
+    })));
     return;
   }
 

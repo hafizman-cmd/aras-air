@@ -89,20 +89,31 @@ export async function listPendingActions(): Promise<PendingQueueItem[]> {
   }
 }
 
-export async function updatePendingAction(item: PendingQueueItem): Promise<void> {
+// Compare and change in one transaction so a stale tab cannot restore a removed entry.
+export async function changePendingAction(
+  expected: PendingQueueItem,
+  replacement: PendingQueueItem | null,
+): Promise<boolean> {
   const db = await openOfflineDb();
   const tx = db.transaction(STORE_PENDING_QUEUE, "readwrite");
-  tx.objectStore(STORE_PENDING_QUEUE).put(item);
-  await txDone(tx, undefined);
-  db.close();
-}
+  const store = tx.objectStore(STORE_PENDING_QUEUE);
+  const request = store.get(expected.id);
+  let changed = false;
+  request.onsuccess = () => {
+    const current = request.result as PendingQueueItem | undefined;
+    if (!current || current.createdAt !== expected.createdAt || current.attempts !== expected.attempts
+      || current.status !== expected.status || current.lastError !== expected.lastError) return;
 
-export async function removePendingAction(id: string): Promise<void> {
-  const db = await openOfflineDb();
-  const tx = db.transaction(STORE_PENDING_QUEUE, "readwrite");
-  tx.objectStore(STORE_PENDING_QUEUE).delete(id);
-  await txDone(tx, undefined);
-  db.close();
+    if (replacement?.id !== expected.id) store.delete(expected.id);
+    if (replacement) store.put(replacement);
+    changed = true;
+  };
+  try {
+    await txDone(tx, undefined);
+    return changed;
+  } finally {
+    db.close();
+  }
 }
 
 export async function saveZoneSnapshot(snapshot: CachedZoneSnapshot): Promise<void> {

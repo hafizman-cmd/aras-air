@@ -2,6 +2,21 @@
 
 Use English for the example labels and a disposable deployment for submissions. Complete these checks on a real mobile device (Android Chrome and/or iOS Safari) over HTTPS before posting `/zone/[slug]` links in Malaysian Facebook or WhatsApp groups.
 
+## Automated checks
+
+Run against a disposable deployment. For local development set `DATA_PROVIDER=local` and point `LOCAL_STORE_PATH` at a scratch JSON file before starting the server. To exercise both repository adapters, run the same Playwright check against a disposable Supabase deployment with a published test zone. The check creates two test reports and one vote. Recreate or clean the disposable data after testing.
+
+```powershell
+pnpm exec playwright install chromium
+$env:ARAS_TEST_BASE_URL = "http://localhost:3000"
+node scripts/check-offline-replay.mjs
+node scripts/measure-report-polling.mjs http://localhost:3000 shah-alam-sri-muda 40
+```
+
+Set `ARAS_TEST_ZONE` to use a different published zone. Set `ARAS_TEST_BROWSER_CHANNEL=chrome` to use an installed Chrome. The browser check verifies a shared report, hidden-tab polling, and one report and vote surviving a simulated lost reply after the server commits. It uploads a field photo and checks that the synced photo is readable. The mobile checks below cover installed PWA behavior and WhatsApp previews.
+
+The polling script simulates a synchronized burst from visible tabs. It reports successful responses, uncompressed JSON bytes, p95 end-to-end time, and p95 repository time from `Server-Timing`. Repository time includes adapter and database round-trip time when using Supabase. Run with representative report volume on staging before deciding whether to move nearby filtering into the database.
+
 ## 1. Install & App Shell Offline Test
 - [ ] Open `/zone/shah-alam-sri-muda` on mobile browser over normal data.
 - [ ] Confirm map tiles load, bottom sheet renders active pins, and zero console errors appear.
@@ -41,6 +56,8 @@ Use English for the example labels and a disposable deployment for submissions. 
   - `og:image` displays the crisp dispatch board card without cropping
 - [ ] Paste the link into a private WhatsApp chat ("Message Yourself") and verify title, description, and thumbnail appear before sharing to public groups.
 - [ ] Tap `Copy FB/WA summary` inside the app, paste into a draft message, and verify plain-text formatting, MYT timestamp, emergency numbers, disclaimer, and canonical `/zone/[slug]` URL (zero emojis).
+
+- [ ] Tap **Share report** on a pin, paste the link in a private WhatsApp draft, and open it in a new session. Verify it opens the same report. Repeat with a report outside a zone and with reports that have since cleared or expired.
 
 ## 6. Operational Safety & Privacy Check
 - [ ] Confirm no login wall, email, phone number, or IC field appears in the public reporting flow.

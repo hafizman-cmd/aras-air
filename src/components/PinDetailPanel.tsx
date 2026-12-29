@@ -1,7 +1,7 @@
 "use client";
 
 import { useLanguage } from "@/components/LanguageProvider";
-import { ArrowLeft, CheckCircle2, CornerUpRight, MapPin, ThumbsUp } from "lucide-react";
+import { ArrowLeft, CheckCircle2, CornerUpRight, MapPin, Share2, ThumbsUp } from "lucide-react";
 import { useEffect, useState } from "react";
 import { getReportPresentation, PASSABILITY_LABELS } from "@/lib/categories";
 import { formatCoords } from "@/lib/geo";
@@ -19,12 +19,13 @@ interface PinDetailPanelProps {
   votingAction: VoteAction | null;
   backLabel: Message;
   onBack: () => void;
+  onShare: () => void;
   hasReportDraft: boolean;
   onReportCurrent: () => void;
   onVote: (pin: HazardPin, action: VoteAction) => void;
 }
 
-export function PinDetailPanel({ pin, nowMs, isOnline, photoPreview, onPhotoSettled, votingAction, backLabel, onBack, hasReportDraft, onReportCurrent, onVote }: PinDetailPanelProps) {
+export function PinDetailPanel({ pin, nowMs, isOnline, photoPreview, onPhotoSettled, votingAction, backLabel, onBack, onShare, hasReportDraft, onReportCurrent, onVote }: PinDetailPanelProps) {
   const { language, t } = useLanguage();
   const status = getEffectiveStatus(pin, nowMs);
   const { label, tone } = getReportPresentation(pin.category, status, language);
@@ -33,7 +34,12 @@ export function PinDetailPanel({ pin, nowMs, isOnline, photoPreview, onPhotoSett
 
   return (
     <div className="panel-stack">
-      <button type="button" onClick={onBack} className="action justify-self-start"><ArrowLeft size={16} aria-hidden="true" /> {t(backLabel)}</button>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={onBack} className="action"><ArrowLeft size={16} aria-hidden="true" /> {t(backLabel)}</button>
+        {!pin.isPendingSync && <button type="button" onClick={onShare} className="action">
+          <Share2 size={16} aria-hidden="true" /> {t("Share report")}
+        </button>}
+      </div>
       {ttl.isExpired && <p className="priority-empty">{t("Current conditions are unknown.")}</p>}
       <div>
         <div className="report-titleline">

@@ -92,6 +92,7 @@ export default async function ZonePage({
       initialZone={payload.zone}
       initialZones={zones}
       initialPins={payload.pins}
+      initialReportsAt={payload.generatedAt}
     />
   );
 }

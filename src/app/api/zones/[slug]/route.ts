@@ -10,7 +10,9 @@ export async function GET(
   const { slug } = await context.params;
   const repo = getRepository();
   const includeRecent = new URL(request.url).searchParams.get("recent") === "1";
+  const readStarted = performance.now();
   const payload = await repo.getZonePayload(slug, includeRecent);
+  const readMs = performance.now() - readStarted;
 
   if (!payload) {
     return NextResponse.json(
@@ -19,5 +21,5 @@ export async function GET(
     );
   }
 
-  return NextResponse.json(payload);
+  return NextResponse.json(payload, { headers: { "Server-Timing": `repository;dur=${readMs.toFixed(2)}` } });
 }

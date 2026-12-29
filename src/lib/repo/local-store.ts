@@ -307,6 +307,11 @@ export class LocalRepository implements DataRepository {
     };
   }
 
+  async getSharedPin(id: string): Promise<HazardPin | null> {
+    const pin = this.getState().pins.find((candidate) => candidate.id === id && candidate.status !== "hidden");
+    return pin ? withNormalizedStatus(pin) : null;
+  }
+
   async listPins(zoneSlug?: string | null, includeRecent = false): Promise<HazardPin[]> {
     const state = this.getState();
     const nowMs = Date.now();

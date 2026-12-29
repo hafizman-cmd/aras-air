@@ -13,9 +13,10 @@ interface OfflineBannerProps {
   isSyncing: boolean;
   lastSyncedAt: string | null;
   onSyncNow: () => void;
+  onOpenSavedReports: () => void;
 }
 
-export function OfflineBanner({ isOnline, pendingCount, failedCount, reportError, isSyncing, lastSyncedAt, onSyncNow }: OfflineBannerProps) {
+export function OfflineBanner({ isOnline, pendingCount, failedCount, reportError, isSyncing, lastSyncedAt, onSyncNow, onOpenSavedReports }: OfflineBannerProps) {
   const { language, t } = useLanguage();
   if (isOnline && pendingCount === 0 && failedCount === 0 && !reportError) return null;
 
@@ -33,6 +34,7 @@ export function OfflineBanner({ isOnline, pendingCount, failedCount, reportError
           {reportError && <span className="block" role="alert">{t("Queued report could not publish.")} {translateFeedback(language, reportError, "Could not sync this update. Please try again.")}</span>}
         </span>
       </div>
+      {failedCount > 0 && <button type="button" onClick={onOpenSavedReports}>{t("Review failed updates")}</button>}
       {isOnline && pendingCount > 0 && <button type="button" onClick={onSyncNow} disabled={isSyncing}>{isSyncing ? t("Syncing…") : t("Sync now")}</button>}
     </div>
   );

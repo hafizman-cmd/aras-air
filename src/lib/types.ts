@@ -184,6 +184,7 @@ export interface CachedZoneSnapshot {
   zone: Zone;
   pins: HazardPin[];
   savedAt: string;
+  reportsAt?: string | null;
   tileCount: number;
   approxBytes: number;
   tileSource?: string;

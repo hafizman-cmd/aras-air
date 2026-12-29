@@ -2,6 +2,7 @@
 
 import { useLanguage } from "@/components/LanguageProvider";
 import { Search } from "lucide-react";
+import type { Message } from "@/lib/language";
 import { getReportPresentation } from "@/lib/categories";
 import { formatAgeShort, formatMytStamp, formatTtlBadge, getEffectiveStatus } from "@/lib/time";
 import { REPORT_CATEGORIES, type HazardPin, type PinStatus, type ReportCategory } from "@/lib/types";
@@ -17,13 +18,14 @@ interface PinListProps extends PinRowsProps {
   categoryFilter: ReportCategory | "all";
   statusFilter: PinStatus | "all";
   searchQuery: string;
+  emptyMessage?: Message;
   onCategoryFilterChange: (cat: ReportCategory | "all") => void;
   onStatusFilterChange: (status: PinStatus | "all") => void;
   onSearchQueryChange: (q: string) => void;
 }
 
 export function PinList({
-  pins, selectedPinId, categoryFilter, statusFilter, searchQuery, nowMs,
+  pins, selectedPinId, categoryFilter, statusFilter, searchQuery, nowMs, emptyMessage,
   onCategoryFilterChange, onStatusFilterChange, onSearchQueryChange, onSelectPin,
 }: PinListProps) {
   const { language, t } = useLanguage();
@@ -54,8 +56,8 @@ export function PinList({
           </select>
         </label>
       </div>
-      {pins.length === 0 ? <p className="priority-empty">{t(statusFilter === "expired" && categoryFilter === "all" && !searchQuery.trim()
-        ? "No recently expired reports." : "No matching reports. Try another search or filter.")}</p> : (
+      {pins.length === 0 ? <p className="priority-empty">{t(emptyMessage ?? (statusFilter === "expired" && categoryFilter === "all" && !searchQuery.trim()
+        ? "No recently expired reports." : "No matching reports. Try another search or filter."))}</p> : (
         <PinRows pins={pins} selectedPinId={selectedPinId} nowMs={nowMs} onSelectPin={onSelectPin} />
       )}
     </div>

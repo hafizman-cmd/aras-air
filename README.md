@@ -29,6 +29,7 @@ pnpm start  # serve the production build
 - `/zone/shah-alam-sri-muda` - Seeded Flash mode corridor (Selangor)
 - `/zone/kelantan-pasir-mas` - Seeded Monsoon mode corridor (Kelantan)
 - `/zone/[slug]` - Shareable SSR route with Open Graph metadata
+- `/report/[id]` - Shareable link that opens a report and shows its current status
 - `/admin` - Password-protected zone administration
 - `/api/og?slug=[slug]` - Dynamic `1200x630` dispatch board OG card image
 - `/api/zones` & `/api/zones/[slug]` - Zone directory and payload endpoints
@@ -41,4 +42,5 @@ pnpm start  # serve the production build
 - [Admin access, moderation and zone management](docs/ADMIN.md)
 - [Supabase setup](docs/SUPABASE.md), [feedback](docs/SUPABASE.md#app-feedback), [field photos](docs/SUPABASE.md#field-photos), [retention](docs/SUPABASE.md#photo-retention) and [disposable smoke test](docs/SUPABASE.md#curl-smoke-test)
 - [Database schema](supabase/schema.sql) and [migrations](supabase/migrations)
+- [Offline replay and polling checks](docs/FB_GROUP_TEST_CHECKLIST.md#automated-checks)
 - [Mobile, Facebook and WhatsApp checks](docs/FB_GROUP_TEST_CHECKLIST.md)

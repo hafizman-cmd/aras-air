@@ -27,6 +27,7 @@ interface ReportComposerProps {
   confirmedCoords: { lat: number; lng: number } | null;
   cooldownRemainingSec: number;
   isSubmitting: boolean;
+  savedReport?: CreatePinInput;
   onPickOnMap: () => void;
   onSelectZone: (zone: Zone) => void;
   onViewExistingReport: (pinId: string) => void;
@@ -41,6 +42,7 @@ export function ReportComposer({
   confirmedCoords,
   cooldownRemainingSec,
   isSubmitting,
+  savedReport,
   onPickOnMap,
   onSelectZone,
   onViewExistingReport,
@@ -53,28 +55,30 @@ export function ReportComposer({
     : [];
   const outsideAllZones = !!confirmedCoords && !insideZone && matchingZones.length === 0;
   const showZoneWarning = !!confirmedCoords && !insideZone && (!!zone.slug || matchingZones.length > 0);
-  const [outsideMode, setOutsideMode] = useState<FloodMode | null>(null);
+  const [outsideMode, setOutsideMode] = useState<FloodMode | null>(savedReport?.mode ?? null);
   const mode = outsideAllZones ? outsideMode ?? zone.mode : zone.mode;
   const ttlOptions = MODE_TTL_OPTIONS[mode];
 
-  const [category, setCategory] = useState<ReportCategory>(REPORT_CATEGORIES[0]);
-  const [editedStreetName, setEditedStreetName] = useState<string | null>(null);
+  const [category, setCategory] = useState<ReportCategory>(savedReport ? getReportCategory(savedReport.category) : REPORT_CATEGORIES[0]);
+  const [editedStreetName, setEditedStreetName] = useState<string | null>(savedReport?.streetName ?? null);
   const [locationLookup, setLocationLookup] = useState<{
     coords: NonNullable<ReportComposerProps["confirmedCoords"]>;
     name: string | null;
   } | null>(null);
-  const [title, setTitle] = useState("");
-  const [detourNote, setDetourNote] = useState("");
-  const [note, setNote] = useState("");
-  const [depthCm, setDepthCm] = useState("");
-  const [passability, setPassability] = useState<Passability | "">("");
-  const [ttlMinutes, setTtlMinutes] = useState<number | null>(null);
-  const [reporterLabel, setReporterLabel] = useState("ANON");
-  const [compressedPhoto, setCompressedPhoto] = useState<CompressedPhoto | null>(null);
+  const [title, setTitle] = useState(savedReport?.title ?? "");
+  const [detourNote, setDetourNote] = useState(savedReport?.detourNote ?? "");
+  const [note, setNote] = useState(savedReport?.note ?? "");
+  const [depthCm, setDepthCm] = useState(savedReport?.depthCm?.toString() ?? "");
+  const [passability, setPassability] = useState<Passability | "">(savedReport?.passability ?? "");
+  const [ttlMinutes, setTtlMinutes] = useState<number | null>(savedReport?.ttlMinutes ?? null);
+  const [reporterLabel, setReporterLabel] = useState(savedReport?.reporterLabel ?? "ANON");
+  const [compressedPhoto, setCompressedPhoto] = useState<Pick<CompressedPhoto, "dataUrl" | "compressedBytes"> | null>(
+    savedReport?.photoDataUrl ? { dataUrl: savedReport.photoDataUrl, compressedBytes: savedReport.photoBytes ?? 0 } : null,
+  );
   const [compressing, setCompressing] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const lastSubmission = useRef<CreatePinInput | null>(null);
+  const lastSubmission = useRef<CreatePinInput | null>(savedReport ?? null);
 
   const currentLookup = locationLookup?.coords === confirmedCoords ? locationLookup : null;
   const streetName = editedStreetName ?? currentLookup?.name ?? "";

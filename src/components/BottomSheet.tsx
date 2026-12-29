@@ -7,9 +7,15 @@ import { getReportPresentation } from "@/lib/categories";
 import { SAFETY_DISCLAIMER_SHORT } from "@/lib/constants";
 import { translateFeedback, type Message } from "@/lib/language";
 import type { HazardPin, ZoneSummaryCounts } from "@/lib/types";
+import { formatMytStamp } from "@/lib/time";
 import { ReportFreshness } from "./ReportFreshness";
 
-export type SheetTab = "overview" | "feed" | "nearby" | "group" | "detail" | "report" | "zones" | "emergency";
+export type SheetTab = "overview" | "feed" | "nearby" | "group" | "detail" | "report" | "zones" | "emergency" | "outbox";
+
+export type ReportDataState = {
+  at: string | null;
+  source: "checking" | "live" | "saved" | "unavailable";
+};
 
 interface BottomSheetProps {
   contentRef: RefObject<HTMLDivElement | null>;
@@ -17,6 +23,8 @@ interface BottomSheetProps {
   activeTab: SheetTab;
   hasActiveZone: boolean;
   reportsLoading: boolean;
+  reportData: ReportDataState;
+  editingSavedReport: boolean;
   canBrowseNearby: boolean;
   summary: ZoneSummaryCounts;
   showingRecent: boolean;
@@ -44,6 +52,7 @@ const PANEL_TITLES: Record<SheetTab, Message> = {
   group: "Reports at this spot",
   detail: "Report details",
   report: "New report",
+  outbox: "Reports on this device",
   zones: "Flood zones",
   emergency: "Emergency contacts",
 };
@@ -54,6 +63,8 @@ export function BottomSheet({
   activeTab,
   hasActiveZone,
   reportsLoading,
+  reportData,
+  editingSavedReport,
   canBrowseNearby,
   summary,
   showingRecent,
@@ -81,7 +92,13 @@ export function BottomSheet({
   const isFeed = activeTab === "feed";
   const overviewTitle = hasActiveZone ? PANEL_TITLES.overview : "All reports";
   const panelTitle = t(pickingLocation ? "Set report location" : showPeek || isOverview
-    ? overviewTitle : showingRecent ? "Recent reports" : PANEL_TITLES[activeTab]);
+    ? overviewTitle : showingRecent ? "Recent reports"
+      : activeTab === "report" && editingSavedReport ? "Fix report location" : PANEL_TITLES[activeTab]);
+  const reportTime = reportData.at && (
+    <time dateTime={reportData.at} title={formatMytStamp(reportData.at)}>{formatMytStamp(reportData.at)}</time>
+  );
+  const showingReportData = !reportsLoading && !pickingLocation && (isOverview || isFeed || activeTab === "nearby");
+  const unavailable = reportData.source === "unavailable" || reportData.source === "saved";
   const priority = topHazard && getReportPresentation(topHazard.category, "active", language);
   const recentReportsButton = summary.expired > 0 && (
     <button type="button" className="action w-full" onClick={onOpenRecent}>
@@ -144,6 +161,16 @@ export function BottomSheet({
           </>
         )}
       </div>
+      {showingReportData && (
+        <p className="report-data-status report-meta" data-stale={unavailable} role="status">
+          {reportData.source === "live" && <>{t("Reports updated at")} {reportTime}</>}
+          {reportData.source === "checking" && t("Checking for report updates…")}
+          {reportData.source === "saved" && (reportTime
+            ? <>{t("Showing saved reports from")} {reportTime}</>
+            : t("Showing saved reports."))}
+          {reportData.source === "unavailable" && <>{t("Could not refresh reports.")}{reportTime && <> {t("Data from")} {reportTime}</>}</>}
+        </p>
+      )}
       {pickingLocation && (
         <div className="sheet-location">
           <div>
@@ -175,8 +202,10 @@ export function BottomSheet({
             <ArrowRight size={17} aria-hidden="true" />
           </button>
         ) : (
-          <p className="priority-empty">{t(summary.active > 0 ? "No active hazards reported." : hasActiveZone
-            ? "No active reports in this zone." : "No active reports.")}</p>
+          <p className="priority-empty">{t(reportData.source === "checking" ? "Loading reports…" : reportData.source !== "live"
+            ? reportData.at || reportData.source === "saved" ? "No active hazards in the saved data." : "Current report data is unavailable."
+            : summary.active > 0 ? "No active hazards reported." : hasActiveZone
+              ? "No active reports in this zone." : "No active reports.")}</p>
         ))}
         {isOverview && !expanded && recentReportsButton}
         {isOverview && !expanded && browseReportsButton}

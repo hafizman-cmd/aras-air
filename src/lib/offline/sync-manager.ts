@@ -1,20 +1,17 @@
 import type { CreatePinInput, HazardPin, PendingQueueItem, VotePinInput } from "../types";
 import { OUTSIDE_MALAYSIA } from "../malaysia-boundary";
 import {
+  changePendingAction,
   enqueuePendingAction,
   getOrCreateClientToken,
   listPendingActions,
-  removePendingAction,
-  updatePendingAction,
 } from "./db";
 
 export interface SyncResult {
   syncedPins: HazardPin[];
   syncedReports: { pendingId: string; pinId: string | null }[];
   syncedCount: number;
-  remainingCount: number;
-  failedCount: number;
-  rejectedLocationKeys: string[];
+  remaining: PendingQueueItem[];
   reportError: string | null;
 }
 
@@ -75,7 +72,11 @@ export async function postCreatePin(input: CreatePinInput): Promise<HazardPin | 
   return result.pin;
 }
 
-export async function queueCreatePin(input: CreatePinInput, lastError: string | null = null): Promise<PendingQueueItem> {
+export async function queueCreatePin(
+  input: CreatePinInput,
+  lastError: string | null = null,
+  replaces?: PendingQueueItem,
+): Promise<PendingQueueItem> {
   const item: PendingQueueItem = {
     id: `q-pin-${input.idempotencyKey}`,
     type: "create_pin",
@@ -86,9 +87,22 @@ export async function queueCreatePin(input: CreatePinInput, lastError: string | 
     lastError,
     status: "pending",
   };
-  await enqueuePendingAction(item);
+  if (replaces) {
+    if (!getRejectedReportLocationMessage(replaces) || !await changePendingAction(replaces, item)) {
+      throw new Error("This saved report has already changed. Open it again to continue.");
+    }
+  } else {
+    await enqueuePendingAction(item);
+  }
   void requestBackgroundSync();
   return item;
+}
+
+export async function retryFailedAction(item: PendingQueueItem): Promise<boolean> {
+  if (item.status !== "failed" || getRejectedReportLocationMessage(item)) return false;
+  const updated = await changePendingAction(item, { ...item, status: "pending", lastError: null });
+  if (updated) void requestBackgroundSync();
+  return updated;
 }
 
 export async function queueVotePin(input: VotePinInput): Promise<PendingQueueItem> {
@@ -144,7 +158,6 @@ export function flushPendingQueue(): Promise<SyncResult> {
     const items = await listPendingActions();
     const syncedPins = new Map<string, HazardPin>();
     const syncedReports: SyncResult["syncedReports"] = [];
-    const rejectedLocationKeys: string[] = [];
     let syncedCount = 0;
     let reportError: string | null = null;
 
@@ -153,25 +166,19 @@ export function flushPendingQueue(): Promise<SyncResult> {
         syncedPins: [],
         syncedReports,
         syncedCount: 0,
-        remainingCount: items.length,
-        failedCount: items.filter((i) => i.status === "failed").length,
-        rejectedLocationKeys,
+        remaining: items,
         reportError,
       };
     }
 
     for (const item of items) {
-      const rejectedLocationMessage = getRejectedReportLocationMessage(item);
-      if (rejectedLocationMessage !== null) {
-        reportError ??= rejectedLocationMessage;
-        continue;
-      }
+      if (item.status === "failed") continue;
       const updated: PendingQueueItem = {
         ...item,
         status: "syncing",
         attempts: item.attempts + 1,
       };
-      await updatePendingAction(updated);
+      if (!await changePendingAction(item, updated)) continue;
 
       let pin: HazardPin | null;
       try {
@@ -181,17 +188,18 @@ export function flushPendingQueue(): Promise<SyncResult> {
         const message = failure?.message ?? "Could not sync this update. Please try again.";
         const locationErrorCode = item.type === "create_pin" &&
           (failure?.code === "OUTSIDE_ZONE" || failure?.code === OUTSIDE_MALAYSIA) ? failure.code : null;
-        if (locationErrorCode) rejectedLocationKeys.push(item.idempotencyKey);
-        if (item.type === "create_pin") reportError ??= message;
-        await updatePendingAction({
+        const status = failure && failure.status >= 400 && failure.status < 500
+          && failure.status !== 408 && failure.status !== 429 ? "failed" : "pending";
+        if (item.type === "create_pin" && status === "pending") reportError ??= message;
+        await changePendingAction(updated, {
           ...updated,
-          status: failure && failure.status >= 400 && failure.status < 500 && failure.status !== 408 && failure.status !== 429 ? "failed" : "pending",
+          status,
           lastError: locationErrorCode ? `${locationErrorCode}: ${message}` : message,
         });
         continue;
       }
 
-      await removePendingAction(item.id);
+      await changePendingAction(updated, null);
       if (pin) syncedPins.set(pin.id, pin);
       if (item.type === "create_pin") syncedReports.push({ pendingId: pendingPinId(item.idempotencyKey), pinId: pin?.id ?? null });
       syncedCount += 1;
@@ -202,9 +210,7 @@ export function flushPendingQueue(): Promise<SyncResult> {
       syncedPins: [...syncedPins.values()],
       syncedReports,
       syncedCount,
-      remainingCount: remaining.length,
-      failedCount: remaining.filter((item) => item.status === "failed").length,
-      rejectedLocationKeys,
+      remaining,
       reportError,
     };
   })().finally(() => {

@@ -261,6 +261,14 @@ export class SupabaseRepository implements DataRepository {
     return { zone, pins, summary: computeZoneSummary(pins), generatedAt: new Date().toISOString() };
   }
 
+  async getSharedPin(id: string): Promise<HazardPin | null> {
+    if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) return null;
+    const [row] = await supabaseAdmin<PinRow[]>("pins", {
+      query: { select: PIN_SELECT, id: `eq.${id}`, status: "neq.hidden", limit: "1" },
+    });
+    return row ? toPin(row) : null;
+  }
+
   async listPins(zoneSlug?: string | null, includeRecent = false): Promise<HazardPin[]> {
     if (zoneSlug === undefined) return listVisiblePins(undefined, includeRecent);
     if (zoneSlug === null) return listVisiblePins("is.null", includeRecent);
